@@ -24,6 +24,7 @@ jobs:
       - name: Verify privacy transform and app
         run: |
           ./gradlew -p buildSrc test --no-daemon
+          sed -i 's/; signingConfig signingConfigs.release//' app/build.gradle
           ./gradlew assembleRelease assembleDebug lintDebug testDebugUnitTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
