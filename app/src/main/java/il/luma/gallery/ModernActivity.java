@@ -37,6 +37,7 @@ public final class ModernActivity extends MainActivity {
   VideoStudio videoStudio;
   AudioStudio audioStudio;
   AudioPlayer audioPlayer;
+  Media lastAudioMedia;
   SemanticGallery semanticGallery;
   StickerStudio stickers;
   private java.util.function.Consumer<ArrayList<Uri>> editorPicker;
@@ -162,8 +163,23 @@ public final class ModernActivity extends MainActivity {
     ai.worker.execute(() -> PrivateData.migrateCovers(this));
     AutoOrganizeJob.schedule(this);
     render();
-    if (Intent.ACTION_VIEW.equals(getIntent().getAction()))
-      root.post(() -> openMediaFile(getIntent().getData(), getIntent().getType()));
+    openLaunchMedia(getIntent());
+  }
+
+  private void openLaunchMedia(Intent intent) {
+    if (intent == null) return;
+    if (Intent.ACTION_VIEW.equals(intent.getAction()))
+      root.post(() -> openMediaFile(intent.getData(), intent.getType()));
+    else if (CarMusicService.SHOW_PLAYER.equals(intent.getAction())
+        && !prefs.getBoolean("appLock", false))
+      root.post(() -> openAudioPlayer(null, 0));
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    openLaunchMedia(intent);
   }
 
   @Override
@@ -1869,6 +1885,7 @@ public final class ModernActivity extends MainActivity {
     section(c, "סוגי מדיה");
     LinearLayout types = utilityGroup(c);
     utilityRow(types, "sound", "מוזיקה", -1, this::showMusicLibrary);
+    if (lastAudioMedia != null) utilityRow(types, "play", "מתנגן עכשיו", -1, () -> openAudioPlayer(null, 0));
     utilityRow(types, "video", "סרטונים", countKind("video"), () -> openCollection("videos"));
     utilityRow(
         types,
@@ -3072,6 +3089,7 @@ public final class ModernActivity extends MainActivity {
         }
         PrivacyDialogBuilder dialog = new PrivacyDialogBuilder(this);
         dialog.setTitle("מוזיקה במכשיר").setNegativeButton("סגירה", null)
+            .setPositiveButton("מתנגן עכשיו", (d, n) -> openAudioPlayer(null, 0))
             .setNeutralButton("בחר קובץ", (d, n) -> pickAudioFile());
         if (labels.length == 0) dialog.setMessage("אין כרגע קובצי שמע בספריית המכשיר.");
         else dialog.setItems(labels, (d, n) -> openAudioPlayer(songs.get(n).fileMedia(), 0));
@@ -3117,6 +3135,7 @@ public final class ModernActivity extends MainActivity {
   }
 
   void openAudioPlayer(Media file, long position) {
+    if (file != null) lastAudioMedia = file;
     if (audioPlayer != null) audioPlayer.dismiss();
     audioPlayer = new AudioPlayer(this, file, position);
     audioPlayer.show();
@@ -4023,7 +4042,6 @@ public final class ModernActivity extends MainActivity {
   @Override
   protected void onStop() {
     if (semanticGallery != null) semanticGallery.pause();
-    if (audioPlayer != null) audioPlayer.pause();
     if (audioStudio != null) audioStudio.pause();
     if (recycle != null && recycle.bin != null) recycle.bin.pause();
     galleryActive = false;

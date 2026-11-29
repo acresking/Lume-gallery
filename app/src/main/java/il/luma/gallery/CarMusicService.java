@@ -1,5 +1,8 @@
 package il.luma.gallery;
 
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.net.Uri;
 import androidx.media3.common.*;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.*;
@@ -14,13 +17,19 @@ import java.util.concurrent.Executors;
 public final class CarMusicService extends MediaLibraryService {
   private final ListeningExecutorService worker =
       MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor());
+  static final String SHOW_PLAYER = "il.luma.gallery.SHOW_MUSIC";
   private ExoPlayer player;
   private MediaLibrarySession session;
 
   @Override public void onCreate() {
     super.onCreate();
     player = PlaybackEngines.local(this);
-    session = new MediaLibrarySession.Builder(this, player, new Library()).build();
+    Intent show = new Intent(this, ModernActivity.class).setAction(SHOW_PLAYER)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    PendingIntent open = PendingIntent.getActivity(this, 28, show,
+        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    session = new MediaLibrarySession.Builder(this, player, new Library())
+        .setSessionActivity(open).build();
   }
 
   @Override public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controller) {
@@ -83,7 +92,17 @@ public final class CarMusicService extends MediaLibraryService {
         MediaSession.ControllerInfo controller, List<MediaItem> requested) {
       return worker.submit(() -> {
         List<MediaItem> resolved = new ArrayList<>();
-        if (unlocked()) for (MediaItem item : requested) {
+        for (MediaItem item : requested) {
+          boolean ownApp = controller.getUid() == getApplicationInfo().uid;
+          if (ownApp && item.mediaId.startsWith("phone:")) {
+            Uri source = item.requestMetadata.mediaUri;
+            if (source == null && item.localConfiguration != null) source = item.localConfiguration.uri;
+            if (source != null && "content".equals(source.getScheme()))
+              resolved.add(item.buildUpon().setUri(source)
+                  .setRequestMetadata(MediaItem.RequestMetadata.EMPTY).build());
+            continue;
+          }
+          if (!unlocked()) continue;
           MusicCatalog.Song song = MusicCatalog.find(CarMusicService.this, item.mediaId);
           if (song == null && item.requestMetadata.searchQuery != null) {
             String query = item.requestMetadata.searchQuery.trim().toLowerCase(Locale.ROOT);

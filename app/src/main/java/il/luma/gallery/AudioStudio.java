@@ -3,7 +3,7 @@ package il.luma.gallery;
 import android.app.Dialog;
 import android.os.*;
 import android.text.InputType;
-import android.view.Gravity;
+import android.view.*;
 import android.widget.*;
 import androidx.media3.common.*;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -37,26 +37,38 @@ final class AudioStudio extends Dialog {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    LinearLayout surface = host.column();
+    surface.setBackgroundColor(StudioUI.BACKGROUND);
+    surface.setOnApplyWindowInsetsListener((v, insets) -> {
+      var safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+      v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+      return insets;
+    });
     ScrollView scroll = new ScrollView(host);
+    scroll.setFillViewport(true);
+    scroll.setVerticalScrollBarEnabled(false);
     LinearLayout body = host.column();
     body.setBackgroundColor(StudioUI.BACKGROUND);
     body.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(16));
     scroll.addView(body);
     LinearLayout top = host.row();
+    top.setPadding(host.dp(14), host.dp(7), host.dp(14), host.dp(3));
     top.addView(StudioUI.close(host, this::returnToPlayer));
     var title = host.label("עורך שמע", 23, -1, true);
     top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-    body.addView(top);
+    surface.addView(top);
     TextView name = host.label(media.name, 14, StudioUI.ACCENT, false);
     name.setMaxLines(2);
+    name.setPadding(0, 0, 0, host.dp(8));
     body.addView(name);
-    player = new ExoPlayer.Builder(host).build();
+    player = PlaybackEngines.local(host);
     player.setAudioAttributes(AudioAttributes.DEFAULT, true);
     player.setHandleAudioBecomingNoisy(true);
     controls = new PlayerControlView(host);
     controls.setShowTimeoutMs(0);
     controls.setPlayer(player);
-    body.addView(controls);
+    LinearLayout transport = card(body, "תצוגה מקדימה");
+    transport.addView(controls);
     LinearLayout trim = card(body, "חיתוך");
     from = seconds(trim, "התחלה בשניות", "0");
     startSlider = boundary(trim, from, "התחלת הקטע");
@@ -109,8 +121,13 @@ final class AudioStudio extends Dialog {
     save = StudioUI.control(host, "יצוא עותק M4A", this::chooseName, true);
     preview.setEnabled(false);
     save.setEnabled(false);
-    body.addView(preview);
-    body.addView(save);
+    LinearLayout actions = host.row();
+    actions.setPadding(host.dp(14), host.dp(8), host.dp(14), host.dp(12));
+    actions.setBackground(GlassStyle.surface(host.dp(22), 0xf21c1728, false));
+    var actionPosition = new LinearLayout.LayoutParams(0, -2, 1);
+    actionPosition.setMarginEnd(host.dp(6));
+    actions.addView(preview, actionPosition);
+    actions.addView(save, new LinearLayout.LayoutParams(0, -2, 1));
     var errorText = host.label("", 14, StudioUI.ACCENT, true);
     errorText.setGravity(Gravity.CENTER);
     body.addView(errorText);
@@ -139,7 +156,10 @@ final class AudioStudio extends Dialog {
         });
     player.setMediaItem(MediaItem.fromUri(media.uri), initialPosition);
     player.prepare();
-    setContentView(scroll);
+    surface.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    surface.addView(actions);
+    setContentView(surface);
+    surface.requestApplyInsets();
   }
 
   private void returnToPlayer() {
@@ -218,6 +238,9 @@ final class AudioStudio extends Dialog {
     body.addView(host.label(caption, 13, -1, false));
     EditText field = new EditText(getContext());
     field.setTextColor(-1);
+    field.setPadding(host.dp(10), 0, host.dp(10), 0);
+    field.setBackground(GlassStyle.surface(host.dp(12), 0xff302640, false));
+    field.setMinHeight(host.dp(42));
     field.setSingleLine(true);
     field.setText(value);
     field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
