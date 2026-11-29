@@ -37,16 +37,30 @@ public class NavigationLayoutTest {
                 child.getLeft() < other.getRight() && other.getLeft() < child.getRight());
           }
         }
-        assertEquals(4, a.nav.getChildCount());
+        assertEquals(3, a.nav.getChildCount());
+        ViewGroup dock = (ViewGroup) a.nav.getParent();
+        assertEquals(3, dock.getChildCount());
+        for (int i = 0; i < dock.getChildCount(); i++) {
+          View control = dock.getChildAt(i);
+          assertTrue(control.getLeft() >= 0);
+          assertTrue(control.getRight() <= dock.getWidth());
+          assertTrue(control.getWidth() >= 48);
+          for (int j = i + 1; j < dock.getChildCount(); j++) {
+            View other = dock.getChildAt(j);
+            assertTrue(
+                control.getRight() <= other.getLeft() || other.getRight() <= control.getLeft());
+          }
+        }
         if (tab.equals("albums")) {
-          assertTrue(a.nav.getTop() < a.body.getBottom());
+          assertEquals(a.root.getHeight(), a.body.getBottom());
+          assertTrue(dock.getTop() < a.body.getBottom());
           var scroll = (android.widget.ScrollView) a.body.getChildAt(0);
           assertTrue(scroll.getPaddingBottom() >= a.nav.getHeight());
           assertTrue(scroll.getPaddingTop() >= header.getHeight());
         } else {
-          assertTrue(a.nav.getTop() >= a.body.getBottom());
+          assertTrue(dock.getTop() >= a.body.getBottom());
         }
-        assertTrue(a.nav.getBottom() <= 640);
+        assertTrue(dock.getBottom() <= 640);
       }
     }
   }
@@ -89,6 +103,15 @@ public class NavigationLayoutTest {
       layout(a);
       androidx.recyclerview.widget.RecyclerView list = findList(a.body);
       assertNotNull(list);
+      a.root.dispatchApplyWindowInsets(
+          new WindowInsets.Builder()
+              .setInsets(
+                  WindowInsets.Type.navigationBars(), android.graphics.Insets.of(0, 0, 30, 28))
+              .build());
+      layout(a);
+      assertEquals(a.root.getHeight(), a.body.getBottom());
+      View dock = (View) a.nav.getParent();
+      assertEquals(a.root.getHeight() - 28 - a.dp(10), dock.getBottom());
       assertEquals(0, list.getPaddingBottom());
       int lastDrawnBottom = 0;
       for (int i = 0; i < list.getChildCount(); i++)

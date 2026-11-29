@@ -18,7 +18,7 @@ public class GallerySmokeTest {
     try (var controller = Robolectric.buildActivity(ModernActivity.class).setup()) {
       ModernActivity a = controller.get();
       assertNotNull(a.root);
-      assertEquals(4, a.nav.getChildCount());
+      assertEquals(3, a.nav.getChildCount());
       a.tab = "albums";
       a.render();
       assertTrue(a.body.getChildCount() > 0);

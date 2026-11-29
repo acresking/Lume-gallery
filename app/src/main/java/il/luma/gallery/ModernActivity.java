@@ -49,6 +49,8 @@ public final class ModernActivity extends MainActivity {
   private LinearLayout header, selectionBar, searchBox;
   private TextView title;
   private boolean floatingChrome;
+  private LinearLayout dock;
+  private int systemBottom;
   private static final int HEADER_HEIGHT = 64;
   private static final int DOCK_HEIGHT = 62;
   private static final int DOCK_INSET = 10;
@@ -296,28 +298,37 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   void shell() {
-    root = column();
+    root = new FrameLayout(this);
     root.setBackgroundColor(bg);
+    getWindow().setDecorFitsSystemWindows(false);
+    getWindow().setNavigationBarContrastEnforced(false);
+    header = row();
+    header.setPadding(dp(14), 0, dp(14), 0);
+    root.addView(header, new FrameLayout.LayoutParams(-1, dp(HEADER_HEIGHT), Gravity.TOP));
+    body = column();
+    root.addView(body, new FrameLayout.LayoutParams(-1, -1));
+    dock = row();
+    dock.setGravity(Gravity.CENTER_VERTICAL);
+    nav = row();
+    FrameLayout.LayoutParams dockPosition =
+        new FrameLayout.LayoutParams(
+            -1, dp(DOCK_HEIGHT), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    dockPosition.setMargins(dp(12), 0, dp(12), dp(DOCK_INSET));
+    root.addView(dock, dockPosition);
     setContentView(root);
     root.setOnApplyWindowInsetsListener(
         (v, insets) -> {
-          android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-          root.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-          return insets;
+          var safe =
+              insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+          int previousBottom = systemBottom;
+          systemBottom = safe.bottom;
+          root.setPadding(safe.left, safe.top, safe.right, 0);
+          layoutChrome();
+          if (previousBottom != systemBottom && timeline != null && timeline.getParent() == body)
+            timeline.invalidateItemDecorations();
+          return WindowInsets.CONSUMED;
         });
     root.requestApplyInsets();
-    header = row();
-    header.setPadding(dp(12), 0, dp(12), 0);
-    root.addView(header, new LinearLayout.LayoutParams(-1, dp(HEADER_HEIGHT)));
-    body = column();
-    root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
-    nav = row();
-    int maxWidth = Math.max(dp(220), getResources().getDisplayMetrics().widthPixels - dp(32));
-    LinearLayout.LayoutParams navigation =
-        new LinearLayout.LayoutParams(Math.min(dp(390), maxWidth), dp(DOCK_HEIGHT));
-    navigation.gravity = Gravity.CENTER_HORIZONTAL;
-    navigation.bottomMargin = dp(DOCK_INSET);
-    root.addView(nav, navigation);
     status = label("", 12, muted, false);
     render();
   }
@@ -356,7 +367,8 @@ public final class ModernActivity extends MainActivity {
           if (scopedMedia) onBackPressed();
           else aboutBrand();
         });
-    header.addView(brand, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    if (scopedMedia || !floatingChrome)
+      header.addView(brand, new LinearLayout.LayoutParams(dp(48), dp(48)));
     LinearLayout titles = column();
     title =
         label(
@@ -372,7 +384,7 @@ public final class ModernActivity extends MainActivity {
     status.setEllipsize(TextUtils.TruncateAt.END);
     LinearLayout.LayoutParams sub = new LinearLayout.LayoutParams(-1, -2);
     sub.topMargin = dp(5);
-    if (!floatingChrome) titles.addView(status, sub);
+    if (!floatingChrome || (home && grouping.equals("continuous"))) titles.addView(status, sub);
     LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1);
     titleLp.setMargins(dp(8), 0, dp(6), 0);
     header.addView(titles, titleLp);
@@ -399,6 +411,10 @@ public final class ModernActivity extends MainActivity {
       control.setBackground(
           new RippleDrawable(
               ColorStateList.valueOf(0x226d52c7), rounded(floatingSurface(), 24), null));
+      LinearLayout.LayoutParams actionPosition =
+          (LinearLayout.LayoutParams) control.getLayoutParams();
+      actionPosition.setMarginStart(dp(6));
+      control.setLayoutParams(actionPosition);
       pressAnimation(control);
     }
     if (tab.equals("rules")) modernRules();
@@ -439,22 +455,34 @@ public final class ModernActivity extends MainActivity {
   }
 
   private void layoutChrome() {
-    LinearLayout.LayoutParams content = (LinearLayout.LayoutParams) body.getLayoutParams();
-    content.topMargin = floatingChrome ? -dp(HEADER_HEIGHT) : 0;
+    FrameLayout.LayoutParams content = (FrameLayout.LayoutParams) body.getLayoutParams();
+    content.topMargin = floatingChrome ? 0 : dp(HEADER_HEIGHT);
+    content.bottomMargin =
+        floatingChrome ? 0 : systemBottom + (selecting ? 0 : dp(DOCK_HEIGHT + DOCK_INSET + 4));
     body.setLayoutParams(content);
 
-    LinearLayout.LayoutParams dock = (LinearLayout.LayoutParams) nav.getLayoutParams();
-    dock.topMargin = floatingChrome ? -dp(DOCK_HEIGHT + DOCK_INSET) : dp(4);
-    nav.setLayoutParams(dock);
-    nav.setVisibility(selecting ? View.GONE : View.VISIBLE);
+    FrameLayout.LayoutParams dockPosition = (FrameLayout.LayoutParams) dock.getLayoutParams();
+    dockPosition.bottomMargin = systemBottom + dp(DOCK_INSET);
+    dock.setLayoutParams(dockPosition);
+    dock.setVisibility(selecting ? View.GONE : View.VISIBLE);
+    dock.setElevation(dp(7));
+    getWindow().setNavigationBarColor(floatingChrome ? Color.TRANSPARENT : bg);
 
-    header.setElevation(floatingChrome ? dp(3) : 0);
+    header.setElevation(dp(3));
+    if (floatingChrome && body.getChildCount() > 0 && body.getChildAt(0) instanceof ScrollView) {
+      ScrollView page = (ScrollView) body.getChildAt(0);
+      page.setPadding(0, dp(HEADER_HEIGHT), 0, dockClearance());
+    }
     header.setBackground(
         floatingChrome
             ? new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {bg, bg, (bg & 0x00ffffff) | 0x99000000})
             : null);
+  }
+
+  private int dockClearance() {
+    return systemBottom + dp(DOCK_HEIGHT + DOCK_INSET + 8);
   }
 
   String screenKey() {
@@ -581,18 +609,35 @@ public final class ModernActivity extends MainActivity {
   }
 
   void drawNav() {
+    dock.removeAllViews();
     nav.removeAllViews();
+    boolean photos = tab.equals("media");
+    boolean albums = tab.equals("albums");
+    View start =
+        photos
+            ? floatingButton("grid", "צפיפות ופריסת תמונות", this::gridLayoutMenu)
+            : albums
+                ? floatingButton("settings", "הגדרות", this::openSettingsPage)
+                : floatingButton("clean", "ניקוי חכם", () -> switchTab("rules"));
+    View end =
+        photos
+            ? floatingButton("sort", "סינון תמונות", this::compactFilters)
+            : floatingButton("plus", "אלבום חדש", () -> newAlbum(Collections.emptyList()));
+    dock.addView(start, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    LinearLayout.LayoutParams center = new LinearLayout.LayoutParams(0, -1, 1);
+    center.setMargins(dp(8), 0, dp(8), 0);
+    dock.addView(nav, center);
+    dock.addView(end, new LinearLayout.LayoutParams(dp(48), dp(48)));
     nav.setPadding(dp(6), dp(3), dp(6), dp(3));
     GradientDrawable shell = rounded(floatingSurface(), 30);
     shell.setStroke(dp(1), prefs.getBoolean("light", true) ? 0x20453468 : 0x32c4aafa);
 
     nav.setBackground(shell);
-    nav.setElevation(dp(6));
+    nav.setElevation(dp(2));
     String[][] items = {
       {"media", "תמונות", "photos"},
       {"albums", "אלבומים", "albums"},
-      {"rules", "ניקוי", "clean"},
-      {"settings", "הגדרות", "settings"}
+      {"tools", "כלים", "clean"}
     };
     for (String[] item : items) {
       boolean active = tab.equals(item[0]);
@@ -631,6 +676,10 @@ public final class ModernActivity extends MainActivity {
       cell.setOnClickListener(
           v -> {
             feedback(v);
+            if (item[0].equals("tools")) {
+              allTools();
+              return;
+            }
             if (tab.equals(item[0])) {
               if (timeline != null && timeline.getParent() == body) {
                 if (motion()) timeline.smoothScrollToPosition(0);
@@ -642,20 +691,69 @@ public final class ModernActivity extends MainActivity {
               }
               return;
             }
-            tab = item[0];
-            collection = "";
-            customAlbum = "";
-            album = "";
-            filter = 0;
-            search = "";
-            selected.clear();
-            selecting = false;
-            render();
+            switchTab(item[0]);
           });
       cell.setSelected(active);
       pressAnimation(cell);
       nav.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
     }
+  }
+
+  private View floatingButton(String icon, String caption, Runnable action) {
+    View control = iconButton(icon, caption, action);
+    control.setSelected(false);
+    control.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(0x336d52c7), rounded(floatingSurface(), 24), null));
+    pressAnimation(control);
+    return control;
+  }
+
+  private void switchTab(String destination) {
+    tab = destination;
+    collection = "";
+    customAlbum = "";
+    album = "";
+    filter = 0;
+    search = "";
+    selected.clear();
+    selecting = false;
+    render();
+  }
+
+  private void openSettingsPage() {
+    settingsQuery = "";
+    switchTab("settings");
+  }
+
+  private void gridLayoutMenu() {
+    new PrivacyDialogBuilder(this)
+        .setTitle("פריסת תמונות")
+        .setItems(
+            new String[] {
+              "רשת רציפה",
+              "קיבוץ לפי תאריך",
+              "2 עמודות",
+              "3 עמודות",
+              "5 עמודות",
+              "פסיפס חודשים",
+              "פסיפס שנים"
+            },
+            (dialog, choice) -> {
+              if (choice >= 2) {
+                applyGridDensity(new int[] {2, 3, 5, 9, 15}[choice - 2]);
+                return;
+              }
+              viewMode = "photos";
+              grouping = choice == 0 ? "continuous" : "days";
+              prefs
+                  .edit()
+                  .putString("galleryViewMode", viewMode)
+                  .putString("gridGrouping", grouping)
+                  .apply();
+              render();
+            })
+        .show();
   }
 
   void displayMenu() {
@@ -752,11 +850,15 @@ public final class ModernActivity extends MainActivity {
       case "videos":
         return m.video();
       case "screenshots":
-        return (m.path + " " + m.name).toLowerCase(Locale.ROOT).contains("screenshot");
+        return screenshot(m);
       case "whatsapp":
         return (m.path + " " + m.name).toLowerCase(Locale.ROOT).contains("whatsapp");
     }
     return true;
+  }
+
+  private boolean screenshot(Media m) {
+    return (m.path + " " + m.name).toLowerCase(Locale.ROOT).contains("screenshot");
   }
 
   JSONArray personalAlbums() {
@@ -826,7 +928,7 @@ public final class ModernActivity extends MainActivity {
   @Override
   void gallery() {
     if (selecting && prefs.getInt("columns", 3) > 5) prefs.edit().putInt("columns", 5).apply();
-    if (!prefs.getBoolean("quickFilters", true) && !selecting) filter = 0;
+
     galleryChrome = buildGalleryChrome();
     timeline = new GalleryGrid(this);
     int cols = viewMode.equals("photos") ? prefs.getInt("columns", 3) : 2;
@@ -844,7 +946,7 @@ public final class ModernActivity extends MainActivity {
     timeline.setClipToPadding(false);
     // Reserve clearance only after the last row. RecyclerView bottom padding
     // would also shorten the initial layout viewport on every long timeline.
-    final int endClearance = dp(floatingChrome ? DOCK_HEIGHT + DOCK_INSET + 8 : 12);
+    final boolean behindDock = floatingChrome;
     timeline.addItemDecoration(
         new RecyclerView.ItemDecoration() {
           @Override
@@ -856,11 +958,29 @@ public final class ModernActivity extends MainActivity {
             if (position < 0 || position > last || position <= last - span) return;
             GridLayoutManager.SpanSizeLookup lookup = layout.getSpanSizeLookup();
             if (lookup.getSpanGroupIndex(position, span) == lookup.getSpanGroupIndex(last, span))
-              out.bottom = endClearance;
+              out.bottom = behindDock ? dockClearance() : dp(12);
           }
         });
     timelineAdapter = new TimelineAdapter();
     timeline.setAdapter(timelineAdapter);
+    if (floatingChrome && grouping.equals("continuous")) {
+      timeline.addOnScrollListener(
+          new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(RecyclerView grid, int dx, int dy) {
+              int first = Math.max(0, layout.findFirstVisibleItemPosition());
+              int last = layout.findLastVisibleItemPosition();
+              for (int position = first; position <= last; position++) {
+                Media item = gridMedia(position);
+                if (item != null) {
+                  String date = dateHeading(item.date);
+                  if (!date.contentEquals(status.getText())) status.setText(date);
+                  break;
+                }
+              }
+            }
+          });
+    }
     body.addView(timeline, new LinearLayout.LayoutParams(-1, 0, 1));
     selectionBar = row();
     selectionBar.setPadding(dp(14), dp(8), dp(14), dp(8));
@@ -902,7 +1022,7 @@ public final class ModernActivity extends MainActivity {
     scope.setGravity(Gravity.CENTER_VERTICAL);
     scope.setOnClickListener(v -> compactFilters());
     controls.addView(scope, new LinearLayout.LayoutParams(0, -2, 1));
-    if (prefs.getBoolean("quickFilters", true))
+    if (!floatingChrome && prefs.getBoolean("quickFilters", true))
       controls.addView(iconButton("sort", "סינון ותצוגה", this::compactFilters));
     controls.addView(iconButton("clock", "קפיצה לתאריך", this::dateJumpDialog));
     boolean showMoments =
@@ -1180,7 +1300,7 @@ public final class ModernActivity extends MainActivity {
       String h = dateHeading(m.date);
       dateGroups.computeIfAbsent(h, k -> new ArrayList<>()).add(m);
       if (!h.equals(last)) {
-        timelineItems.add(h);
+        if (selecting || !grouping.equals("continuous")) timelineItems.add(h);
         last = h;
       }
       timelineItems.add(m);
@@ -1548,7 +1668,7 @@ public final class ModernActivity extends MainActivity {
     scroll.setVerticalScrollBarEnabled(false);
     if (floatingChrome) {
       scroll.setClipToPadding(false);
-      scroll.setPadding(0, dp(HEADER_HEIGHT), 0, dp(DOCK_HEIGHT + DOCK_INSET));
+      scroll.setPadding(0, dp(HEADER_HEIGHT), 0, dockClearance());
     }
     LinearLayout content = column();
     scroll.addView(content);
@@ -1803,20 +1923,42 @@ public final class ModernActivity extends MainActivity {
     heading.addView(iconButton("edit", "התאמת קיצורים מוצמדים", this::editPinnedCollections));
     c.addView(heading);
     Set<String> active = new HashSet<>(pinnedCollections());
-    LinearLayout row = null;
-    int count = 0;
+    LinearLayout cards = null;
+    int count = 0, columns = albumColumns();
     for (String[] item : PINNED) {
       if (!active.contains(item[0])) continue;
-      if (count % 3 == 0) {
-        row = row();
-        row.setGravity(Gravity.TOP);
-        c.addView(row);
+      if (count % columns == 0) {
+        cards = row();
+        cards.setGravity(Gravity.TOP);
+        c.addView(cards);
       }
-      compactShortcut(row, item[2], item[1], () -> openPinned(item[0]));
+      String key = item[0];
+      Media cover = null;
+      int size = 0;
+      long weekAgo = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000;
+      for (Media m : media) {
+        String uri = m.uri.toString();
+        boolean isArchived = archived.contains(uri);
+        boolean included =
+            key.equals("archive")
+                ? isArchived
+                : !isArchived
+                    && switch (key) {
+                      case "favorites" -> favorites.contains(uri);
+                      case "recent" -> m.date >= weekAgo;
+                      case "screenshots" -> screenshot(m);
+                      case "videos" -> m.video();
+                      default -> false;
+                    };
+        if (!included) continue;
+        if (cover == null) cover = m;
+        size++;
+      }
+      albumCard(cards, item[1], size == 0 ? -1 : size, cover, item[2], () -> openPinned(key));
       count++;
     }
-    while (count % 3 != 0) {
-      row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+    while (count % columns != 0) {
+      cards.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
       count++;
     }
   }
@@ -2074,6 +2216,16 @@ public final class ModernActivity extends MainActivity {
   }
 
   void albumCard(LinearLayout parent, String name, int count, Media cover, Runnable click) {
+    albumCard(parent, name, count, cover, "albums", click);
+  }
+
+  private void albumCard(
+      LinearLayout parent,
+      String name,
+      int count,
+      Media cover,
+      String fallbackIcon,
+      Runnable click) {
     LinearLayout cell = column();
     FrameLayout square = new FrameLayout(this);
     square.setBackground(rounded(card, 18));
@@ -2089,7 +2241,7 @@ public final class ModernActivity extends MainActivity {
     if (cover != null) thumbnail(image, cover, height);
     else {
       ImageView folder = new ImageView(this);
-      folder.setImageDrawable(new GalleryIcons("albums", muted));
+      folder.setImageDrawable(new GalleryIcons(fallbackIcon, accent));
       square.addView(folder, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
     }
     cell.addView(square, new LinearLayout.LayoutParams(-1, height));
@@ -2100,7 +2252,7 @@ public final class ModernActivity extends MainActivity {
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.topMargin = dp(10);
     cell.addView(label, lp);
-    TextView sub = label(String.valueOf(count), 12, muted, false);
+    TextView sub = label(count >= 0 ? String.valueOf(count) : "", 12, muted, false);
     sub.setGravity(Gravity.CENTER);
     LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(-1, -2);
     countLp.topMargin = dp(3);
@@ -2999,8 +3151,11 @@ public final class ModernActivity extends MainActivity {
               : View.GONE);
       content.addView(hint);
       tools = row();
-      tools.setPadding(dp(8), dp(12), dp(8), dp(16));
-      content.addView(tools);
+      tools.setPadding(dp(5), dp(3), dp(5), dp(3));
+      tools.setBackground(rounded(0xff211d2a, 28));
+      LinearLayout.LayoutParams toolPosition = new LinearLayout.LayoutParams(-1, -2);
+      toolPosition.setMargins(dp(12), dp(5), dp(12), dp(10));
+      content.addView(tools, toolPosition);
       setContentView(content);
       pager.registerOnPageChangeCallback(
           new ViewPager2.OnPageChangeCallback() {

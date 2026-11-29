@@ -31,7 +31,8 @@ public class MainActivity extends Activity {
           return b.getAllocationByteCount() / 1024;
         }
       };
-  LinearLayout root, body, nav;
+  ViewGroup root;
+  LinearLayout body, nav;
   TextView status;
   android.content.SharedPreferences prefs;
   String tab = "media", search = "", album = "";
