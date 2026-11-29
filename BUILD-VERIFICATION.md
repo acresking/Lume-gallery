@@ -1,27 +1,28 @@
-# Lume Gallery 15.0.0 — verification
+# Lume Gallery 17.0.0 — verified ordinary update
 
-## Scope
+## Result
 
-Editor settings use inset cards with title/value badges, 48dp sliders and adaptive two-column choices on narrow screens or enlarged text. Existing editing recipes and exports remain intact. General settings retain search/categories, with more compact rows.
+Release assembled successfully; 141 app tests passed without skips. Android Lint: 0 errors, 48 warnings. This is the ordinary il.luma.gallery package, versionCode 17 / versionName 17.0.0, not the preview package. The manifest is not debuggable and the signing certificate matches prior official APKs.
 
-The map is an internal full-screen canvas with floating navigation, privacy information, attribution, center/zoom controls and a selected-photo card. Media details promote a map card when GPS is available and close before opening the map. Places has a collection-map entry using an existing indexed place as the initial center, then reads up to 500 geotagged photos from the currently filtered collection. No live location is used. The stale external-maps disclosure was corrected.
+## Changes and checks
 
-Subject extraction retains the existing local segmentation model and connected-component selection. It adds reselection from the already segmented foreground, adjustable erase/restore brush, six-step undo/redo and reset, plus scrollable controls. Source bitmaps and media remain unchanged. This does not separate touching people with a new instance-segmentation model.
+MediaRecycle queries the real device trash with MATCH_ONLY, preserves original storage volumes and provider expiry, validates item URIs and limits batches to 2000. RecycleController asks Android for consent and verifies state afterwards; no local hide-list is used. Canceled/unknown/unverified outcomes do not count as success. Requests survive saved Activity state. The bin displays images/videos, selection and pinned restore/permanent-delete actions, with an independent cleanup-backup tab and a read-only preview.
 
-## Automated results
+Twenty-three added tests cover real-provider-state query semantics; missing/unknown/present/trash distinction; URI/batch validation; cancellation; unsuccessful and partial approved operations; trash/restore/delete transitions; saved requests; observer refresh; accessible bin layout; legacy/private backup separation; path containment; actual file backup/delete/restore; failed-copy retention; duplicate avoidance; private-copy deletion without deleting a remaining source; atomic metadata; and canceled/interrupted cleanup before deletion. All prior 118 app tests, including people/place and editor regressions, pass.
 
-- Signed release built successfully. 111 app tests passed, zero skipped. Lint: 0 errors and 43 warnings.
-- Seven added tests verify correction undo/redo/reset without modifying foreground, reselection of a second separate subject with undo, variable brush size and disabled editing, compact editor choices and card structure, full-screen internal map with network disabled and detach on dismissal, extraction controls at narrow width/large text, and preventing archived-only groups from becoming the collection map center. Native-graphics synthetic previews support layout review.
-- Existing gallery, editing pipeline, privacy, vault, grouping, cleanup, maps/metadata and pinch tests pass. No assertions were disabled. Tests use synthetic inputs, not private reference media.
-- Previous signing certificate verified, application is not debuggable. ZIP alignment passes with 16KB pages. Three ARM64 ELF libraries have LOAD alignment >=16KB. Packaged DEX retains upstream MediaPipe DummyLogger with no ProtoLogger invocation.
+The SAF backup path uses byte/digest verification, atomic metadata and explicit deleted state. Identical originals are not duplicated on restore. Failed restores retain the only good backup, and interrupted copies/digests stop before source deletion. Existing backups remain available. Main-library queries are refreshed from MediaStore changes and after consent.
+
+A local Robolectric 4.14.1 native SQLite JNI crash on JDK21 was isolated to the test runtime. The completed local run used the supported LEGACY SQLite test mode through an external init script, while pixel/UI tests retained native graphics and isolated class JVMs. No assertions were disabled or skipped; the production database code was not changed. Repository CI retains its existing native mode. Test media and filesystem files are synthetic; no user photos or signing material are committed.
+
+Signature verified; ZIP 16KB alignment passed, and all three ARM64 native ELF LOAD segments have at least 16KB alignment. Packaged MediaPipe factory still invokes upstream TasksStatsDummyLogger instead of remote ProtoLogger.
 
 ## Artifact
 
-File: `LumeGallery-v15.0.0.apk`  
-Bytes: 135414646  
-SHA-256: `a1a000c5307d4d941ed7fcf2aab55606f61d15775891fe50a975e62917980645`  
+File: `LumeGallery-v17.0.0.apk`  
+Bytes: 135463798  
+SHA-256: `8b76e7651de8763674d44381c0a21e8d5ef2636c89dfaa8bb843b820a80aa332`  
 Certificate SHA-256: `79f748d439cfe5c39ca391d7ca146a85d6d84666b4114d45a8cc698b5877fcb7`
 
 ## Limits
 
-Physical OnePlus interaction, map tile rendering over a real network, large GPS collections, accessibility services, encoder hardware and model inference require device testing. Network-off map tests exercise layout and policy without contacting a tile server. No new model or permission was introduced. Map providers still receive requested regions and IP when enabled; images remain local. Subject corrections are session-only, bounded in-memory masks. The map still uses up to 500 ordinary markers, without clustering or offline-region downloads. City/country resolution depends on the existing Android geocoder settings and availability. See PRIVACY.md.
+No physical-device run is claimed. OnePlus media-provider prompts, trash thumbnail/video access, Android partial-photo grants, SD-card behavior, automatic expiry, model accuracy and hardware codecs require phone testing. Mock providers validate app logic and real private test files validate backup bytes; they do not replace device MediaProvider validation. Android decides which trash rows the app can access. The private backup tab is not Android trash; old uncertain backups may coexist with a source. Source media is not uploaded and screenshot/vault policies remain unchanged.

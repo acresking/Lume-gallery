@@ -931,7 +931,7 @@ public class MainActivity extends Activity {
                           | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
           startActivityForResult(i, 70);
         });
-    action(c, "סל שחזור של הניקוי", this::trashScreen);
+    action(c, "סל מחזור וגיבויי הניקוי", this::trashScreen);
     c.addView(text(prefs.getString("lastRun", "עדיין לא בוצע ניקוי"), 12));
     JSONArray a = Store.rules(this);
     for (int i = 0; i < a.length(); i++) {
@@ -1110,11 +1110,11 @@ public class MainActivity extends Activity {
 
   void trashScreen() {
     LinearLayout c = column();
-    c.addView(text("סל השחזור של Lume", 24));
+    c.addView(text("גיבויי הניקוי של Lume", 24));
     c.addView(
         text(
             "השחזור יוצר קובץ בתיקייה הראשית של הכלל. קבצים כאן נשמרים עד ריקון ידני. הסל של"
-                + " Android מנוהל דרך גלריית המכשיר.",
+                + " Android מוצג בלשונית סל המכשיר במסך סל המחזור.",
             14));
     File[] metas = Store.trash(this).listFiles((dir, name) -> name.endsWith(".json"));
     if (metas != null)

@@ -33,7 +33,12 @@ final class Store {
         out) {
       byte[] b = new byte[65536];
       int n;
-      while ((n = in.read(b)) != -1) out.write(b, 0, n);
+      if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("הפעולה בוטלה");
+      while ((n = in.read(b)) != -1) {
+        if (Thread.currentThread().isInterrupted())
+          throw new InterruptedIOException("הפעולה בוטלה");
+        out.write(b, 0, n);
+      }
       out.flush();
       if (out instanceof FileOutputStream) ((FileOutputStream) out).getFD().sync();
     }
@@ -116,10 +121,7 @@ final class Store {
                 .put("source", d.uri.toString())
                 .put("time", System.currentTimeMillis())
                 .put("deleted", false);
-        try (FileOutputStream w = new FileOutputStream(meta)) {
-          w.write(j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-          w.getFD().sync();
-        }
+        writeMetadata(meta, j);
         try (Cursor verify =
             c.getContentResolver()
                 .query(d.uri, new String[] {"last_modified", "_size"}, null, null, null)) {
@@ -133,8 +135,12 @@ final class Store {
             digest(new FileInputStream(data)),
             digest(c.getContentResolver().openInputStream(d.uri))))
           throw new IOException("אימות תוכן הגיבוי נכשל; המקור לא יימחק");
+        if (Thread.currentThread().isInterrupted())
+          throw new InterruptedIOException("הניקוי בוטל לפני מחיקת המקור");
         if (!DocumentsContract.deleteDocument(c.getContentResolver(), d.uri))
           throw new IOException("הספק לא אישר מחיקה");
+        j.put("deleted", true);
+        writeMetadata(meta, j);
         count++;
       } catch (
           Exception
@@ -153,19 +159,76 @@ final class Store {
     try (InputStream in = input) {
       byte[] buffer = new byte[65536];
       int n;
-      while ((n = in.read(buffer)) != -1) hash.update(buffer, 0, n);
+      if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("הפעולה בוטלה");
+      while ((n = in.read(buffer)) != -1) {
+        if (Thread.currentThread().isInterrupted())
+          throw new InterruptedIOException("הפעולה בוטלה");
+        hash.update(buffer, 0, n);
+      }
     }
     return hash.digest();
   }
 
+  static void writeMetadata(File f, JSONObject value) throws IOException {
+    android.util.AtomicFile atomic = new android.util.AtomicFile(f);
+    FileOutputStream output = null;
+    byte[] expected = value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    try {
+      output = atomic.startWrite();
+      output.write(expected);
+      atomic.finishWrite(output);
+    } catch (IOException error) {
+      if (output != null) atomic.failWrite(output);
+      throw error;
+    }
+    if (!Arrays.equals(expected, java.nio.file.Files.readAllBytes(f.toPath())))
+      throw new IOException("אימות שמירת רשומת השחזור נכשל");
+  }
+
   static JSONObject metadata(File f) throws Exception {
-    return new JSONObject(
-        new String(
-            java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+    try (InputStream input = new android.util.AtomicFile(f).openRead();
+        ByteArrayOutputStream text = new ByteArrayOutputStream()) {
+      byte[] buffer = new byte[4096];
+      int n;
+      while ((n = input.read(buffer)) != -1) text.write(buffer, 0, n);
+      return new JSONObject(text.toString(java.nio.charset.StandardCharsets.UTF_8.name()));
+    }
+  }
+
+  static File backupData(Context c, File meta) throws IOException {
+    File root = trash(c).getCanonicalFile();
+    if (!meta.getCanonicalFile().getParentFile().equals(root) || !meta.getName().endsWith(".json"))
+      throw new IOException("עותק השחזור אינו נמצא בסל האפליקציה");
+    File data = new File(root, meta.getName().substring(0, meta.getName().length() - 5) + ".bin");
+    if (!data.getCanonicalFile().getParentFile().equals(root))
+      throw new IOException("נתיב שחזור אינו תקין");
+    return data;
+  }
+
+  static synchronized void removeBackup(Context c, File meta) throws IOException {
+    File data = backupData(c, meta);
+    if (data.exists() && !data.delete()) throw new IOException("מחיקת עותק הגיבוי נכשלה");
+    new android.util.AtomicFile(meta).delete();
+    if (meta.exists()) throw new IOException("הנתונים נמחקו אך ניקוי רשומת הגיבוי לא הושלם");
   }
 
   static synchronized void restore(Context c, File meta) throws Exception {
+    File existingBackup = backupData(c, meta);
     JSONObject j = metadata(meta);
+    // An interrupted cleanup may have kept both source and backup. Do not create duplicates.
+    boolean identical = false;
+    try {
+      Uri source = Uri.parse(j.optString("restoredUri", j.optString("source")));
+      identical =
+          Arrays.equals(
+              digest(new FileInputStream(existingBackup)),
+              digest(c.getContentResolver().openInputStream(source)));
+    } catch (Exception ignored) {
+    }
+    if (identical) {
+      removeBackup(c, meta);
+      return;
+    }
     Uri tree = Uri.parse(j.getString("tree"));
     Uri parent =
         DocumentsContract.buildDocumentUriUsingTree(
@@ -174,7 +237,7 @@ final class Store {
         DocumentsContract.createDocument(
             c.getContentResolver(), parent, j.getString("mime"), j.getString("name"));
     if (dest == null) throw new IOException("יצירת הקובץ נכשלה");
-    File data = new File(meta.getPath().replace(".json", ".bin"));
+    File data = backupData(c, meta);
     try {
       copy(new FileInputStream(data), c.getContentResolver().openOutputStream(dest));
       if (!Arrays.equals(
@@ -184,7 +247,13 @@ final class Store {
       DocumentsContract.deleteDocument(c.getContentResolver(), dest);
       throw e;
     }
-    data.delete();
-    meta.delete();
+    j.put("restoredUri", dest.toString());
+    try {
+      writeMetadata(meta, j);
+    } catch (Exception error) {
+      DocumentsContract.deleteDocument(c.getContentResolver(), dest);
+      throw error;
+    }
+    removeBackup(c, meta);
   }
 }

@@ -17,3 +17,7 @@ local.properties
 *.apks
 *.zip
 .DS_Store
+
+/app/core.*
+
+/app/hs_err_pid*.log

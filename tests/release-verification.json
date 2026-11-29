@@ -1,14 +1,15 @@
 {
-  "version": "15.0.0",
-  "versionCode": 15,
-  "apk_name": "LumeGallery-v15.0.0.apk",
-  "bytes": 135414646,
-  "sha256": "a1a000c5307d4d941ed7fcf2aab55606f61d15775891fe50a975e62917980645",
+  "version": "17.0.0",
+  "versionCode": 17,
+  "apk_name": "LumeGallery-v17.0.0.apk",
+  "bytes": 135463798,
+  "sha256": "8b76e7651de8763674d44381c0a21e8d5ef2636c89dfaa8bb843b820a80aa332",
   "certificate_sha256": "79f748d439cfe5c39ca391d7ca146a85d6d84666b4114d45a8cc698b5877fcb7",
-  "app_tests_passed": 111,
+  "app_tests_passed": 141,
   "lint_errors": 0,
-  "lint_warnings": 43,
+  "lint_warnings": 48,
   "physical_device_tested": false,
+  "local_sqlite_test_mode": "LEGACY",
   "arm64_native_libraries_16kb": 3,
   "packaged_mediapipe_stats_factory": "TasksStatsDummyLogger"
 }

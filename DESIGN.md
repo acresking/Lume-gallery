@@ -112,3 +112,9 @@ Use one recipe snapshot for preview, undo and export. Photo marks use normalized
 Editor slider titles and value badges share a card, with at least 48dp slider height and spacing between cards. Use two choice columns on narrow screens or enlarged text. Preserve horizontal category scrolling. Subject extraction corrections must be undoable, with a bounded history, variable brush size and clear reselection mode. Keep mask controls in a scroll area rather than squeezing the preview away. Map uses full-screen canvas with floating title and a bottom selected-photo card; map attribution stays visible. Media details link to the in-app map with a prominent card when GPS is available, without loading map tiles inside details. No external map launch or live device location is implied.
 
 Keep subject save/share actions pinned below the independently scrollable correction controls. Collection-map initial centering must also respect current scope and archive visibility.
+
+
+
+## Recycle bin contracts (v17)
+
+Default to the device MediaStore trash, with a separate, explicitly labelled cleanup-backup tab. Keep restore/permanent-delete actions pinned, use accessible selection controls, and show source filenames/expiry instead of fictional deletion state. Never optimistically hide a file as proof of deletion. Verify Android state after consent; cancellation or unknown state is not success. Permanent deletion must have an explicit confirmation. Preserve existing backup data and explain that deleting a backup cannot delete another source copy. Refresh from provider changes, preserve pending consent across recreation, and pause video previews in the background. Do not introduce a second application ID for ordinary updates.

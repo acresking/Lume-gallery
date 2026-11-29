@@ -20,3 +20,4 @@
  <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove"/>
  </application>
 </manifest>
+
