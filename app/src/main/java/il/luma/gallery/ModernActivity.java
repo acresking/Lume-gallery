@@ -224,9 +224,8 @@ public final class ModernActivity extends MainActivity {
     box.setContentDescription(description);
     box.setTooltipText(description);
     box.setFocusable(true);
-    box.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf(0x22405dde), rounded(Color.TRANSPARENT, 24), null));
+    box.setBackground(GlassStyle.button(dp(24), floatingSurface(), false));
+    pressAnimation(box);
     ImageView image = new ImageView(this);
     image.setImageDrawable(new GalleryIcons(name, ink));
     FrameLayout.LayoutParams im = new FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER);
@@ -248,9 +247,9 @@ public final class ModernActivity extends MainActivity {
     b.setTextSize(14);
     b.setPadding(dp(10), dp(8), dp(10), dp(8));
     b.setTextColor(accent);
-    GradientDrawable surface =
-        rounded(prefs.getBoolean("light", true) ? 0xffeee8fa : 0xff30283f, 24);
-    b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x226d52c7), surface, null));
+    b.setBackground(GlassStyle.button(dp(24),
+        prefs.getBoolean("light", true) ? 0xffeee8fa : 0xff30283f, false));
+    pressAnimation(b);
     return b;
   }
 
@@ -262,7 +261,7 @@ public final class ModernActivity extends MainActivity {
     r.setMinimumHeight(dp(64));
     r.setTag("settings-item:" + s);
     r.setBackground(
-        new RippleDrawable(ColorStateList.valueOf(0x226d52c7), rounded(card, 18), null));
+        GlassStyle.button(dp(18), card, false));
     String type =
         s.contains("סל")
             ? "trash"
@@ -451,14 +450,14 @@ public final class ModernActivity extends MainActivity {
     body.animate().cancel();
     body.setAlpha(1);
     body.setTranslationY(0);
-    if (motion() && !lastRenderedTab.isEmpty() && !tab.equals(lastRenderedTab)) {
-      body.setAlpha(.82f);
+    if (motion() && !lastScreenKey.isEmpty() && !currentKey.equals(lastScreenKey)) {
+      body.setAlpha(.86f);
       body.setTranslationY(dp(6));
       body.animate()
           .alpha(1)
           .translationY(0)
-          .setDuration(180)
-          .setInterpolator(new android.view.animation.DecelerateInterpolator())
+          .setDuration(245)
+          .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
           .start();
     }
     lastRenderedTab = tab;
@@ -3337,7 +3336,7 @@ public final class ModernActivity extends MainActivity {
       content.addView(hint);
       tools = row();
       tools.setPadding(dp(5), dp(3), dp(5), dp(3));
-      tools.setBackground(rounded(0xff211d2a, 28));
+      tools.setBackground(GlassStyle.surface(dp(28), 0xeb211d2a, false));
       LinearLayout.LayoutParams toolPosition = new LinearLayout.LayoutParams(-1, -2);
       toolPosition.setMargins(dp(12), dp(5), dp(12), dp(10));
       content.addView(tools, toolPosition);
@@ -3545,7 +3544,7 @@ public final class ModernActivity extends MainActivity {
       t.setGravity(Gravity.CENTER);
       t.setMinimumHeight(dp(64));
       t.setBackground(
-          new RippleDrawable(ColorStateList.valueOf(0x33bba6f7), rounded(0xff18171e, 20), null));
+          GlassStyle.button(dp(20), 0xf2292235, false));
       t.setPadding(dp(3), dp(4), dp(3), dp(4));
       ImageView image = icon(icon, icon.equals("heartFilled") ? 0xffff92b6 : Color.WHITE, 23);
       t.setSelected(icon.equals("heartFilled"));
@@ -3560,6 +3559,7 @@ public final class ModernActivity extends MainActivity {
       t.setContentDescription(caption);
       t.setFocusable(true);
       t.setOnClickListener(v -> click.run());
+      pressAnimation(t);
       LinearLayout.LayoutParams toolLp = new LinearLayout.LayoutParams(0, -2, 1);
       toolLp.setMargins(dp(3), 0, dp(3), 0);
       row.addView(t, toolLp);

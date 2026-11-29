@@ -1,1 +1,4 @@
-<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/decelerate_cubic"><translate android:fromYDelta="12%p" android:toYDelta="0" android:duration="240"/><alpha android:fromAlpha="0" android:toAlpha="1" android:duration="180"/></set>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/decelerate_cubic">
+    <translate android:fromYDelta="9%p" android:toYDelta="0" android:duration="280"/>
+    <alpha android:fromAlpha="0.30" android:toAlpha="1" android:duration="245"/>
+</set>

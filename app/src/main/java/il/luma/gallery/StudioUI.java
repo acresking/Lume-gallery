@@ -2,7 +2,6 @@ package il.luma.gallery;
 
 import android.content.res.ColorStateList;
 import android.graphics.*;
-import android.graphics.drawable.RippleDrawable;
 import android.view.*;
 import android.widget.*;
 
@@ -16,16 +15,13 @@ final class StudioUI {
     b.setTextSize(14);
     b.setMinHeight(a.dp(48));
     b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-    b.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf(0x44ffffff),
-            a.rounded(primary ? ACCENT : 0xff25232e, 16),
-            null));
+    b.setBackground(GlassStyle.button(a.dp(16), primary ? ACCENT : 0xf325232e, primary));
     return b;
   }
 
   static View close(ModernActivity a, Runnable action) {
     View v = a.iconButton("close", "סגירת העורך", action);
+    v.setBackground(GlassStyle.button(a.dp(24), 0xeb30283f, false));
     ((ImageView) ((FrameLayout) v).getChildAt(0))
         .setImageDrawable(new GalleryIcons("close", Color.WHITE));
     return v;
@@ -45,9 +41,7 @@ final class StudioUI {
     t.setMinWidth(a.dp(64));
     t.setMinHeight(a.dp(48));
     t.setSelected(selected);
-    t.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf(0x33ffffff), a.rounded(selected ? ACCENT : SURFACE, 16), null));
+    t.setBackground(GlassStyle.button(a.dp(16), selected ? ACCENT : 0xea252131, selected));
     t.setOnClickListener(v -> action.run());
     a.pressAnimation(t);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -57,13 +51,13 @@ final class StudioUI {
   }
 
   static void panel(ModernActivity a, View panel) {
-    panel.setBackground(a.rounded(SURFACE, 28));
+    panel.setBackground(GlassStyle.surface(a.dp(28), 0xf51b1924, false));
   }
 
   static LinearLayout setting(ModernActivity a, LinearLayout parent, String title, TextView value) {
     LinearLayout box = a.column();
     box.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(2));
-    box.setBackground(a.rounded(0xff24212e, 18));
+    box.setBackground(GlassStyle.surface(a.dp(18), 0xf524212e, false));
     LinearLayout row = a.row();
     TextView name = a.label(title, 14, 0xfff4efff, false);
     row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
