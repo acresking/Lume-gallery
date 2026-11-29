@@ -21,6 +21,8 @@ import java.util.Locale;
 final class AudioPlayer extends Dialog {
   private final ModernActivity host;
   private final MainActivity.Media media;
+  private final java.util.List<MusicCatalog.Song> queue;
+  private final int initialQueueIndex;
   private final long initialPosition;
   private final Handler timer = new Handler(Looper.getMainLooper());
   private MediaController player;
@@ -28,26 +30,44 @@ final class AudioPlayer extends Dialog {
   private TextView track, artist;
   private ImageView artwork;
   private byte[] lastArtwork;
-  private Button repeat, rate;
+  private Button repeat, rate, shuffle, sleep;
   private final float[] speeds = {.75f, 1f, 1.25f, 1.5f, 2f};
   private boolean dragging, failed;
+  private long sleepEndMs = 0L;
   private TextView elapsed, total, status;
   private SeekBar seek;
   private Button play, edit, rewind, forward;
+  private View prevTrack, nextTrack;
   private final Runnable tick =
       new Runnable() {
         @Override
         public void run() {
           if (player == null) return;
+          if (sleepEndMs > 0 && System.currentTimeMillis() >= sleepEndMs) {
+            sleepEndMs = 0L;
+            if (player.isPlaying()) player.pause();
+            status.setText("טיימר כיבוי הסתיים — הניגון הושהה");
+          }
           update();
           timer.postDelayed(this, 250);
         }
       };
 
   AudioPlayer(ModernActivity host, MainActivity.Media media, long position) {
+    this(host, media, position, null, -1);
+  }
+
+  AudioPlayer(
+      ModernActivity host,
+      MainActivity.Media media,
+      long position,
+      java.util.List<MusicCatalog.Song> queue,
+      int queueIndex) {
     super(host, android.R.style.Theme_Material_NoActionBar);
     this.host = host;
     this.media = media;
+    this.queue = queue;
+    this.initialQueueIndex = queueIndex;
     initialPosition = position;
   }
 
@@ -142,24 +162,52 @@ final class AudioPlayer extends Dialog {
     LinearLayout transport = new LinearLayout(host);
     transport.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
     transport.setGravity(Gravity.CENTER);
-    transport.setPadding(0, host.dp(16), 0, host.dp(5));
-    rewind = StudioUI.control(host, "−10 שנ׳", () -> jump(-10000), false);
+    transport.setPadding(0, host.dp(16), 0, host.dp(8));
+    prevTrack = host.iconButton("prev", "השיר הקודם", () -> {
+      if (player != null && player.hasPreviousMediaItem()) player.seekToPreviousMediaItem();
+    });
+    prevTrack.setBackground(GlassStyle.button(host.dp(24), 0xf325232e, false));
+    ((ImageView) ((FrameLayout) prevTrack).getChildAt(0))
+        .setImageDrawable(new GalleryIcons("prev", Color.WHITE));
+    rewind = StudioUI.control(host, "−10", () -> jump(-10000), false);
     play = StudioUI.control(host, "נגן", this::toggle, true);
-    forward = StudioUI.control(host, "+10 שנ׳", () -> jump(10000), false);
-    transport.addView(rewind, new LinearLayout.LayoutParams(0, -2, 1));
-    LinearLayout.LayoutParams center = new LinearLayout.LayoutParams(0, -2, 1.35f);
-    center.setMargins(host.dp(8), 0, host.dp(8), 0);
+    forward = StudioUI.control(host, "+10", () -> jump(10000), false);
+    nextTrack = host.iconButton("next", "השיר הבא", () -> {
+      if (player != null && player.hasNextMediaItem()) player.seekToNextMediaItem();
+    });
+    nextTrack.setBackground(GlassStyle.button(host.dp(24), 0xf325232e, false));
+    ((ImageView) ((FrameLayout) nextTrack).getChildAt(0))
+        .setImageDrawable(new GalleryIcons("next", Color.WHITE));
+    transport.addView(prevTrack, new LinearLayout.LayoutParams(host.dp(48), host.dp(48)));
+    LinearLayout.LayoutParams rwLp = new LinearLayout.LayoutParams(0, -2, .85f);
+    rwLp.setMargins(host.dp(6), 0, 0, 0);
+    transport.addView(rewind, rwLp);
+    LinearLayout.LayoutParams center = new LinearLayout.LayoutParams(0, -2, 1.3f);
+    center.setMargins(host.dp(6), 0, host.dp(6), 0);
     transport.addView(play, center);
-    transport.addView(forward, new LinearLayout.LayoutParams(0, -2, 1));
+    LinearLayout.LayoutParams fwLp = new LinearLayout.LayoutParams(0, -2, .85f);
+    fwLp.setMargins(0, 0, host.dp(6), 0);
+    transport.addView(forward, fwLp);
+    transport.addView(nextTrack, new LinearLayout.LayoutParams(host.dp(48), host.dp(48)));
     root.addView(transport);
     LinearLayout options = host.row();
     repeat = StudioUI.control(host, "חזרה כבויה", () -> {
       if (player != null) player.setRepeatMode(player.getRepeatMode() == Player.REPEAT_MODE_OFF
           ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
     }, false);
+    shuffle = StudioUI.control(host, "אקראי", () -> {
+      if (player != null) player.setShuffleModeEnabled(!player.getShuffleModeEnabled());
+    }, false);
     rate = StudioUI.control(host, "×1", this::chooseSpeed, false);
-    options.addView(repeat, new LinearLayout.LayoutParams(0, -2, 1));
-    options.addView(rate, new LinearLayout.LayoutParams(0, -2, 1));
+    sleep = StudioUI.control(host, "טיימר", this::chooseSleepTimer, false);
+    options.addView(repeat, new LinearLayout.LayoutParams(0, -2, 1.1f));
+    LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(0, -2, .9f);
+    shLp.setMargins(host.dp(5), 0, host.dp(5), 0);
+    options.addView(shuffle, shLp);
+    options.addView(rate, new LinearLayout.LayoutParams(0, -2, .75f));
+    LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(0, -2, .95f);
+    slLp.setMarginStart(host.dp(5));
+    options.addView(sleep, slLp);
     root.addView(options);
     setContentView(root);
     root.requestApplyInsets();
@@ -168,6 +216,9 @@ final class AudioPlayer extends Dialog {
     seek.setEnabled(false);
     rewind.setEnabled(false);
     forward.setEnabled(false);
+    prevTrack.setEnabled(false);
+    nextTrack.setEnabled(false);
+    shuffle.setEnabled(false);
     connection = new MediaController.Builder(host,
         new SessionToken(host, new ComponentName(host, CarMusicService.class))).buildAsync();
     connection.addListener(this::connected, host.getMainExecutor());
@@ -185,7 +236,21 @@ final class AudioPlayer extends Dialog {
           update();
         }
       });
-      if (media != null && !trackId(media).equals(player.getCurrentMediaItem() == null
+      if (queue != null && !queue.isEmpty() && initialQueueIndex >= 0 && initialQueueIndex < queue.size()) {
+        java.util.ArrayList<MediaItem> items = new java.util.ArrayList<>(queue.size());
+        for (MusicCatalog.Song s : queue) {
+          MainActivity.Media m = s.fileMedia();
+          var req = new MediaItem.RequestMetadata.Builder().setMediaUri(m.uri).build();
+          items.add(new MediaItem.Builder().setMediaId(trackId(m)).setUri(m.uri)
+              .setRequestMetadata(req)
+              .setMediaMetadata(new MediaMetadata.Builder().setTitle(s.title())
+                  .setArtist(s.artist()).setIsPlayable(true).setIsBrowsable(false).build())
+              .build());
+        }
+        player.setMediaItems(items, initialQueueIndex, initialPosition);
+        player.prepare();
+        player.play();
+      } else if (media != null && !trackId(media).equals(player.getCurrentMediaItem() == null
           ? "" : player.getCurrentMediaItem().mediaId)) {
         var request = new MediaItem.RequestMetadata.Builder().setMediaUri(media.uri).build();
         player.setMediaItem(new MediaItem.Builder().setMediaId(trackId(media))
@@ -216,6 +281,15 @@ final class AudioPlayer extends Dialog {
     new PrivacyDialogBuilder(host).setTitle("מהירות ניגון")
         .setItems(new String[]{"×0.75","×1","×1.25","×1.5","×2"}, (d, i) -> {
           if (player != null) player.setPlaybackSpeed(speeds[i]);
+        }).show();
+  }
+
+  private void chooseSleepTimer() {
+    new PrivacyDialogBuilder(host).setTitle("טיימר כיבוי")
+        .setItems(new String[]{"כבוי", "15 דקות", "30 דקות", "45 דקות", "60 דקות"}, (d, i) -> {
+          if (i == 0) sleepEndMs = 0L;
+          else sleepEndMs = System.currentTimeMillis() + new int[]{0, 15, 30, 45, 60}[i] * 60_000L;
+          update();
         }).show();
   }
 
@@ -263,8 +337,20 @@ final class AudioPlayer extends Dialog {
     edit.setEnabled(loaded && editableMedia() != null);
     repeat.setEnabled(player.getCurrentMediaItem() != null);
     rate.setEnabled(player.getCurrentMediaItem() != null);
+    shuffle.setEnabled(player.getMediaItemCount() > 1);
+    prevTrack.setEnabled(player.hasPreviousMediaItem());
+    prevTrack.setAlpha(prevTrack.isEnabled() ? 1f : .4f);
+    nextTrack.setEnabled(player.hasNextMediaItem());
+    nextTrack.setAlpha(nextTrack.isEnabled() ? 1f : .4f);
     repeat.setText(player.getRepeatMode() == Player.REPEAT_MODE_OFF ? "חזרה כבויה" : "חזרה על השיר");
+    shuffle.setText(player.getShuffleModeEnabled() ? "אקראי פעיל" : "אקראי");
     rate.setText("×" + player.getPlaybackParameters().speed);
+    if (sleepEndMs > 0) {
+      long remMin = Math.max(1, (sleepEndMs - System.currentTimeMillis() + 59_999L) / 60_000L);
+      sleep.setText(remMin + " דק׳");
+    } else {
+      sleep.setText("טיימר");
+    }
     if (!dragging) renderMetadata();
     seek.setEnabled(loaded && player.isCurrentMediaItemSeekable());
     rewind.setEnabled(seek.isEnabled());

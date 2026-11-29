@@ -779,33 +779,91 @@ public final class ModernActivity extends MainActivity {
   }
 
   private void gridLayoutMenu() {
-    new PrivacyDialogBuilder(this)
-        .setTitle("פריסת תמונות")
-        .setItems(
-            new String[] {
-              "רשת רציפה",
-              "קיבוץ לפי תאריך",
-              "2 עמודות",
-              "3 עמודות",
-              "5 עמודות",
-              "פסיפס חודשים",
-              "פסיפס שנים"
-            },
-            (dialog, choice) -> {
-              if (choice >= 2) {
-                applyGridDensity(new int[] {2, 3, 5, 9, 15}[choice - 2]);
-                return;
-              }
-              viewMode = "photos";
-              grouping = choice == 0 ? "continuous" : "days";
-              prefs
-                  .edit()
-                  .putString("galleryViewMode", viewMode)
-                  .putString("gridGrouping", grouping)
-                  .apply();
-              render();
-            })
-        .show();
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    LinearLayout container = column();
+    container.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+    container.setPadding(dp(14), dp(4), dp(14), dp(12));
+    scroll.addView(container);
+
+    AlertDialog[] holder = new AlertDialog[1];
+    Runnable dismiss =
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        };
+
+    int currentCols = prefs.getInt("columns", 3);
+    addChoiceSection(
+        container,
+        "צפיפות רשת",
+        new String[] {"2 עמודות", "3 עמודות", "5 עמודות", "פסיפס חודשים", "פסיפס שנים"},
+        new boolean[] {
+          viewMode.equals("photos") && currentCols == 2,
+          viewMode.equals("photos") && currentCols == 3,
+          viewMode.equals("photos") && currentCols == 5,
+          viewMode.equals("photos") && currentCols == 9,
+          viewMode.equals("photos") && currentCols == 15
+        },
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            applyGridDensity(2);
+          },
+          () -> {
+            dismiss.run();
+            applyGridDensity(3);
+          },
+          () -> {
+            dismiss.run();
+            applyGridDensity(5);
+          },
+          () -> {
+            dismiss.run();
+            applyGridDensity(9);
+          },
+          () -> {
+            dismiss.run();
+            applyGridDensity(15);
+          }
+        });
+
+    addChoiceSection(
+        container,
+        "סוג קיבוץ",
+        new String[] {"רשת רציפה", "קיבוץ לפי תאריך"},
+        new boolean[] {grouping.equals("continuous"), !grouping.equals("continuous")},
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            viewMode = "photos";
+            grouping = "continuous";
+            prefs
+                .edit()
+                .putString("galleryViewMode", viewMode)
+                .putString("gridGrouping", grouping)
+                .apply();
+            render();
+          },
+          () -> {
+            dismiss.run();
+            viewMode = "photos";
+            grouping = "days";
+            prefs
+                .edit()
+                .putString("galleryViewMode", viewMode)
+                .putString("gridGrouping", grouping)
+                .apply();
+            render();
+          }
+        });
+
+    holder[0] =
+        new PrivacyDialogBuilder(this)
+            .setTitle("פריסת תמונות")
+            .setView(scroll)
+            .setNegativeButton("סגירה", null)
+            .create();
+    holder[0].show();
   }
 
   void displayMenu() {
@@ -1113,35 +1171,150 @@ public final class ModernActivity extends MainActivity {
   }
 
   void compactFilters() {
-    String[] choices = {
-      "הכול",
-      "תמונות בלבד",
-      "סרטונים בלבד",
-      "מועדפים",
-      "קיבוץ לפי ימים",
-      "קיבוץ לפי חודשים",
-      "קיבוץ לפי שנים",
-      "בחירת פריטים",
-      "תצוגה ומיון"
-    };
-    new PrivacyDialogBuilder(this)
-        .setTitle("סינון ותצוגה")
-        .setItems(
-            choices,
-            (d, n) -> {
-              if (n < 4) setQuickFilter(n);
-              else if (n < 7) {
-                grouping = new String[] {"days", "months", "years"}[n - 4];
-                viewMode = "photos";
-                prefs.edit().putString("galleryViewMode", viewMode).apply();
-                render();
-              } else if (n == 7) {
-                selecting = true;
-                selected.clear();
-                render();
-              } else displayMenu();
-            })
-        .show();
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    LinearLayout container = column();
+    container.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+    container.setPadding(dp(14), dp(4), dp(14), dp(12));
+    scroll.addView(container);
+
+    AlertDialog[] holder = new AlertDialog[1];
+    Runnable dismiss =
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        };
+
+    addChoiceSection(
+        container,
+        "סינון מדיה",
+        new String[] {"הכול", "תמונות בלבד", "סרטונים בלבד", "מועדפים"},
+        new boolean[] {filter == 0, filter == 1, filter == 2, filter == 3},
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            setQuickFilter(0);
+          },
+          () -> {
+            dismiss.run();
+            setQuickFilter(1);
+          },
+          () -> {
+            dismiss.run();
+            setQuickFilter(2);
+          },
+          () -> {
+            dismiss.run();
+            setQuickFilter(3);
+          }
+        });
+
+    addChoiceSection(
+        container,
+        "קיבוץ ומיון",
+        new String[] {"לפי ימים", "לפי חודשים", "לפי שנים", sortOld ? "ישן לחדש" : "חדש לישן"},
+        new boolean[] {
+          grouping.equals("days"), grouping.equals("months"), grouping.equals("years"), false
+        },
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            grouping = "days";
+            viewMode = "photos";
+            prefs.edit().putString("galleryViewMode", viewMode).putString("gridGrouping", grouping).apply();
+            render();
+          },
+          () -> {
+            dismiss.run();
+            grouping = "months";
+            viewMode = "photos";
+            prefs.edit().putString("galleryViewMode", viewMode).putString("gridGrouping", grouping).apply();
+            render();
+          },
+          () -> {
+            dismiss.run();
+            grouping = "years";
+            viewMode = "photos";
+            prefs.edit().putString("galleryViewMode", viewMode).putString("gridGrouping", grouping).apply();
+            render();
+          },
+          () -> {
+            dismiss.run();
+            sortOld = !sortOld;
+            prefs.edit().putBoolean("old", sortOld).apply();
+            render();
+          }
+        });
+
+    addChoiceSection(
+        container,
+        "פעולות",
+        new String[] {"בחירת פריטים", "תצוגה ומיון"},
+        new boolean[] {false, false},
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            selecting = true;
+            selected.clear();
+            render();
+          },
+          () -> {
+            dismiss.run();
+            displayMenu();
+          }
+        });
+
+    holder[0] =
+        new PrivacyDialogBuilder(this)
+            .setTitle("סינון ותצוגה")
+            .setView(scroll)
+            .setNegativeButton("סגירה", null)
+            .create();
+    holder[0].show();
+  }
+
+  private void addChoiceSection(
+      LinearLayout parent,
+      String headingText,
+      String[] labels,
+      boolean[] activeStates,
+      Runnable[] actions) {
+    TextView heading = label(headingText, 13, muted, true);
+    heading.setPadding(dp(4), dp(10), dp(4), dp(6));
+    parent.addView(heading);
+    LinearLayout row = null;
+    for (int i = 0; i < labels.length; i++) {
+      if (i % 2 == 0) {
+        row = row();
+        parent.addView(row);
+      }
+      boolean active = activeStates[i];
+      TextView chip = label(labels[i], 14, active ? Color.WHITE : ink, active);
+      chip.setGravity(Gravity.CENTER);
+      chip.setMaxLines(2);
+      chip.setEllipsize(TextUtils.TruncateAt.END);
+      chip.setMinimumHeight(dp(48));
+      chip.setPadding(dp(10), dp(8), dp(10), dp(8));
+      chip.setBackground(
+          GlassStyle.button(
+              dp(16), active ? accent : (card & 0x00ffffff) | 0xf2000000, active));
+      Runnable action = actions[i];
+      chip.setFocusable(true);
+      chip.setSelected(active);
+      chip.setOnClickListener(
+          v -> {
+            feedback(v);
+            action.run();
+          });
+      pressAnimation(chip);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+      lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+      row.addView(chip, lp);
+    }
+    if (labels.length % 2 != 0 && row != null) {
+      LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 1, 1);
+      spacer.setMargins(dp(4), dp(4), dp(4), dp(4));
+      row.addView(new View(this), spacer);
+    }
   }
 
   boolean selectingForGrid() {
@@ -1539,8 +1712,8 @@ public final class ModernActivity extends MainActivity {
                 11,
                 Color.WHITE,
                 true);
-        duration.setPadding(dp(6), dp(3), dp(6), dp(3));
-        duration.setShadowLayer(3, 0, 1, Color.BLACK);
+        duration.setPadding(dp(6), dp(2), dp(6), dp(2));
+        duration.setBackground(rounded(0x9e000000, 10));
         FrameLayout.LayoutParams durationLp =
             new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         durationLp.setMargins(dp(5), dp(5), dp(5), dp(5));
@@ -1548,10 +1721,12 @@ public final class ModernActivity extends MainActivity {
       }
       if (favorites.contains(m.uri.toString()) && !selecting && prefs.getInt("columns", 3) < 9) {
         ImageView heart = new ImageView(ModernActivity.this);
-        heart.setImageDrawable(new GalleryIcons("heart", Color.WHITE));
+        heart.setImageDrawable(new GalleryIcons("heartFilled", 0xffff7aa8));
+        heart.setPadding(dp(3), dp(3), dp(3), dp(3));
+        heart.setBackground(rounded(0x66000000, 12));
         FrameLayout.LayoutParams h =
-            new FrameLayout.LayoutParams(dp(17), dp(17), Gravity.BOTTOM | Gravity.START);
-        h.setMargins(dp(7), dp(7), dp(7), dp(7));
+            new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.BOTTOM | Gravity.START);
+        h.setMargins(dp(6), dp(6), dp(6), dp(6));
         tile.addView(heart, h);
       }
       if (selecting) {
@@ -1610,6 +1785,11 @@ public final class ModernActivity extends MainActivity {
     selectionBar.removeAllViews();
     selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
     if (!selecting) return;
+    selectionBar.setBackground(GlassStyle.surface(dp(24), floatingSurface(), false));
+    if (selectionBar.getLayoutParams() instanceof LinearLayout.LayoutParams lp) {
+      lp.setMargins(dp(12), dp(4), dp(12), dp(8));
+      selectionBar.setLayoutParams(lp);
+    }
     addTool(
         selectionBar,
         "select",
@@ -1915,7 +2095,7 @@ public final class ModernActivity extends MainActivity {
 
   private LinearLayout utilityGroup(LinearLayout parent) {
     LinearLayout group = column();
-    group.setBackground(rounded(card, 22));
+    group.setBackground(GlassStyle.surface(dp(22), (card & 0x00ffffff) | 0xf2000000, false));
     group.setClipToOutline(true);
     parent.addView(group, new LinearLayout.LayoutParams(-1, -2));
     return group;
@@ -1938,7 +2118,7 @@ public final class ModernActivity extends MainActivity {
     caption.setMargins(dp(10), 0, dp(10), 0);
     entry.addView(label(name, 15, ink, true), caption);
     if (count >= 0) entry.addView(label(String.valueOf(count), 13, muted, false));
-    entry.addView(icon("back", muted, 18));
+    entry.addView(icon("chevron", muted, 18));
     entry.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(0x226d52c7), null, new ColorDrawable(Color.WHITE)));
@@ -2214,8 +2394,7 @@ public final class ModernActivity extends MainActivity {
     LinearLayout cell = column();
     cell.setGravity(Gravity.CENTER);
     cell.setPadding(dp(6), dp(13), dp(6), dp(13));
-    cell.setBackground(
-        new RippleDrawable(ColorStateList.valueOf(0x226d52c7), rounded(card, 20), null));
+    cell.setBackground(GlassStyle.button(dp(20), (card & 0x00ffffff) | 0xf2000000, false));
     FrameLayout symbol = new FrameLayout(this);
     symbol.setBackground(rounded(prefs.getBoolean("light", true) ? 0xfff1ecfb : 0xff302a44, 16));
     ImageView image = new ImageView(this);
@@ -2289,7 +2468,7 @@ public final class ModernActivity extends MainActivity {
       Runnable click) {
     LinearLayout cell = column();
     FrameLayout square = new FrameLayout(this);
-    square.setBackground(rounded(card, 18));
+    square.setBackground(GlassStyle.surface(dp(18), (card & 0x00ffffff) | 0xf2000000, false));
     square.setClipToOutline(true);
     int columns = albumColumns();
     int height =
@@ -2299,8 +2478,15 @@ public final class ModernActivity extends MainActivity {
     ImageView image = new ImageView(this);
     image.setScaleType(ImageView.ScaleType.CENTER_CROP);
     square.addView(image, new FrameLayout.LayoutParams(-1, -1));
-    if (cover != null) thumbnail(image, cover, height);
-    else {
+    if (cover != null) {
+      thumbnail(image, cover, height);
+      View scrim = new View(this);
+      scrim.setBackground(
+          new GradientDrawable(
+              GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0x38000000}));
+      square.addView(
+          scrim, new FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM));
+    } else {
       ImageView folder = new ImageView(this);
       folder.setImageDrawable(new GalleryIcons(fallbackIcon, accent));
       square.addView(folder, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
@@ -2344,7 +2530,7 @@ public final class ModernActivity extends MainActivity {
     render();
     searchBox = row();
     searchBox.setPadding(dp(12), dp(3), dp(8), dp(3));
-    searchBox.setBackground(rounded(card, 24));
+    searchBox.setBackground(GlassStyle.surface(dp(24), floatingSurface(), false));
     searchBox.addView(icon("search", muted, 22));
     EditText query = new EditText(this);
     query.setSingleLine(true);
@@ -3092,7 +3278,7 @@ public final class ModernActivity extends MainActivity {
             .setPositiveButton("מתנגן עכשיו", (d, n) -> openAudioPlayer(null, 0))
             .setNeutralButton("בחר קובץ", (d, n) -> pickAudioFile());
         if (labels.length == 0) dialog.setMessage("אין כרגע קובצי שמע בספריית המכשיר.");
-        else dialog.setItems(labels, (d, n) -> openAudioPlayer(songs.get(n).fileMedia(), 0));
+        else dialog.setItems(labels, (d, n) -> openAudioQueue(songs, n));
         dialog.show();
       });
     });
@@ -3138,6 +3324,15 @@ public final class ModernActivity extends MainActivity {
     if (file != null) lastAudioMedia = file;
     if (audioPlayer != null) audioPlayer.dismiss();
     audioPlayer = new AudioPlayer(this, file, position);
+    audioPlayer.show();
+  }
+
+  void openAudioQueue(java.util.List<MusicCatalog.Song> songs, int index) {
+    if (songs == null || index < 0 || index >= songs.size()) return;
+    Media file = songs.get(index).fileMedia();
+    lastAudioMedia = file;
+    if (audioPlayer != null) audioPlayer.dismiss();
+    audioPlayer = new AudioPlayer(this, file, 0, songs, index);
     audioPlayer.show();
   }
 
@@ -3600,8 +3795,24 @@ public final class ModernActivity extends MainActivity {
               true);
       day.setGravity(Gravity.CENTER);
       date.addView(day);
-      TextView count = label((current + 1) + " מתוך " + pages.size(), 11, 0xffa4a4aa, false);
+      TextView count =
+          label(
+              slideshow
+                  ? "מצגת פעילה · הקש לעצירה"
+                  : (current + 1) + " מתוך " + pages.size(),
+              11,
+              slideshow ? 0xffbba6f7 : 0xffa4a4aa,
+              slideshow);
       count.setGravity(Gravity.CENTER);
+      if (slideshow) {
+        count.setPadding(dp(8), dp(2), dp(8), dp(2));
+        count.setOnClickListener(
+            v -> {
+              slideshow = false;
+              slideshowHandler.removeCallbacks(advance);
+              refresh();
+            });
+      }
       date.addView(count);
       top.addView(date, new LinearLayout.LayoutParams(0, -2, 1));
       View more = iconButton("more", "אפשרויות תמונה", () -> photoMenu(m));
@@ -3646,7 +3857,11 @@ public final class ModernActivity extends MainActivity {
         final int position = i;
         FrameLayout frame = new FrameLayout(ModernActivity.this);
         frame.setPadding(dp(2), dp(2), dp(2), dp(2));
-        frame.setBackground(rounded(i == current ? 0xffa9b9ff : Color.TRANSPARENT, 6));
+        frame.setBackground(
+            i == current
+                ? GlassStyle.surface(dp(8), 0xee3b3158, true)
+                : rounded(Color.TRANSPARENT, 6));
+        frame.setClipToOutline(true);
         ImageView image = new ImageView(ModernActivity.this);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
@@ -3712,6 +3927,7 @@ public final class ModernActivity extends MainActivity {
                   if (slideshow)
                     slideshowHandler.postDelayed(
                         advance, prefs.getInt("slideshowSeconds", 4) * 1000L);
+                  refresh();
                 } else if (n == 5) {
                   dismiss();
                   if (ai != null) ai.tools(m);
@@ -3860,92 +4076,210 @@ public final class ModernActivity extends MainActivity {
   }
 
   void allTools() {
-    String[] names = {
-      "אנשים",
-      "מקומות",
-      "מועדפים",
-      "סרטונים",
-      "צילומי מסך",
-      "WhatsApp",
-      "אלבום חדש",
-      "קולאז׳",
-      "מודלים וכלי AI",
-      "כפולים זהים",
-      "ארכיון",
-      "סל שחזור",
-      "ניקוי אוטומטי",
-      "התאמת התצוגה",
-      "כספת מוצפנת",
-      "פתח קובץ מהמכשיר",
-      "סטודיו סטיקרים",
-      "חיפוש חכם לפי תוכן"
-    };
-    new PrivacyDialogBuilder(this)
-        .setTitle("כל כלי הגלריה")
-        .setItems(
-            names,
-            (d, n) -> {
-              switch (n) {
-                case 0:
-                  openPinned("people");
-                  break;
-                case 1:
-                  openPinned("places");
-                  break;
-                case 2:
-                  openCollection("favorites");
-                  break;
-                case 3:
-                  openCollection("videos");
-                  break;
-                case 4:
-                  openCollection("screenshots");
-                  break;
-                case 5:
-                  openCollection("whatsapp");
-                  break;
-                case 6:
-                  newAlbum(Collections.emptyList());
-                  break;
-                case 7:
-                  beginCollageSelection();
-                  break;
-                case 8:
-                  if (ai != null) ai.showManager();
-                  break;
-                case 9:
-                  findDuplicates();
-                  break;
-                case 10:
-                  openCollection("archive");
-                  break;
-                case 11:
-                  trashScreen();
-                  break;
-                case 12:
-                  tab = "rules";
-                  render();
-                  break;
-                case 14:
-                  startActivity(new Intent(this, VaultActivity.class));
-                  break;
-                case 15:
-                  pickMediaFile();
-                  break;
-                case 16:
-                  stickers.showPack();
-                  break;
-                case 17:
-                  semanticGallery.show();
-                  break;
-                case 13:
-                  settingsQuery = "";
-                  tab = "settings";
-                  render();
-                  break;
-              }
-            })
-        .show();
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    LinearLayout container = column();
+    container.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+    container.setPadding(dp(14), dp(4), dp(14), dp(12));
+    scroll.addView(container);
+
+    AlertDialog[] holder = new AlertDialog[1];
+    Runnable dismiss =
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        };
+
+    addToolCategory(
+        container,
+        "ארגון וחיפוש",
+        new String[][] {
+          {"people", "אנשים"},
+          {"place", "מקומות"},
+          {"photos", "כפולים זהים"},
+          {"search", "חיפוש חכם לפי תוכן"}
+        },
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            openPinned("people");
+          },
+          () -> {
+            dismiss.run();
+            openPinned("places");
+          },
+          () -> {
+            dismiss.run();
+            findDuplicates();
+          },
+          () -> {
+            dismiss.run();
+            semanticGallery.show();
+          }
+        });
+
+    addToolCategory(
+        container,
+        "יצירה ועריכה",
+        new String[][] {
+          {"collage", "קולאז׳"},
+          {"sticker", "סטודיו סטיקרים"},
+          {"plus", "אלבום חדש"},
+          {"folder", "פתח קובץ מהמכשיר"}
+        },
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            beginCollageSelection();
+          },
+          () -> {
+            dismiss.run();
+            stickers.showPack();
+          },
+          () -> {
+            dismiss.run();
+            newAlbum(Collections.emptyList());
+          },
+          () -> {
+            dismiss.run();
+            pickMediaFile();
+          }
+        });
+
+    addToolCategory(
+        container,
+        "ספרייה ופרטיות",
+        new String[][] {
+          {"heartFilled", "מועדפים"},
+          {"video", "סרטונים"},
+          {"screenshot", "צילומי מסך"},
+          {"folder", "WhatsApp"},
+          {"sound", "מוזיקה"},
+          {"archive", "ארכיון"},
+          {"trash", "סל שחזור"},
+          {"lock", "כספת מוצפנת"}
+        },
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            openCollection("favorites");
+          },
+          () -> {
+            dismiss.run();
+            openCollection("videos");
+          },
+          () -> {
+            dismiss.run();
+            openCollection("screenshots");
+          },
+          () -> {
+            dismiss.run();
+            openCollection("whatsapp");
+          },
+          () -> {
+            dismiss.run();
+            showMusicLibrary();
+          },
+          () -> {
+            dismiss.run();
+            openCollection("archive");
+          },
+          () -> {
+            dismiss.run();
+            trashScreen();
+          },
+          () -> {
+            dismiss.run();
+            startActivity(new Intent(this, VaultActivity.class));
+          }
+        });
+
+    addToolCategory(
+        container,
+        "מערכת ו־AI",
+        new String[][] {
+          {"clean", "ניקוי אוטומטי"},
+          {"clean", "מודלים וכלי AI"},
+          {"settings", "התאמת התצוגה"}
+        },
+        new Runnable[] {
+          () -> {
+            dismiss.run();
+            tab = "rules";
+            render();
+          },
+          () -> {
+            dismiss.run();
+            if (ai != null) ai.showManager();
+          },
+          () -> {
+            dismiss.run();
+            settingsQuery = "";
+            tab = "settings";
+            render();
+          }
+        });
+
+    holder[0] =
+        new PrivacyDialogBuilder(this)
+            .setTitle("כל כלי הגלריה")
+            .setView(scroll)
+            .setNegativeButton("סגירה", null)
+            .create();
+    holder[0].show();
+  }
+
+  private void addToolCategory(
+      LinearLayout parent, String titleText, String[][] items, Runnable[] actions) {
+    TextView heading = label(titleText, 13, muted, true);
+    heading.setPadding(dp(4), dp(10), dp(4), dp(6));
+    parent.addView(heading);
+    int cols = StudioUI.choiceColumns(this);
+    LinearLayout row = null;
+    for (int i = 0; i < items.length; i++) {
+      if (i % cols == 0) {
+        row = row();
+        row.setGravity(Gravity.TOP);
+        parent.addView(row);
+      }
+      LinearLayout tile = column();
+      tile.setGravity(Gravity.CENTER);
+      tile.setPadding(dp(8), dp(12), dp(8), dp(12));
+      tile.setMinimumHeight(dp(76));
+      tile.setBackground(GlassStyle.button(dp(18), (card & 0x00ffffff) | 0xf2000000, false));
+      FrameLayout badge = new FrameLayout(this);
+      badge.setBackground(rounded(prefs.getBoolean("light", true) ? 0xfff0ebfa : 0xff30283f, 14));
+      badge.addView(
+          icon(items[i][0], accent, 21),
+          new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+      tile.addView(badge, new LinearLayout.LayoutParams(dp(38), dp(38)));
+      TextView caption = label(items[i][1], 12, ink, true);
+      caption.setGravity(Gravity.CENTER);
+      caption.setMaxLines(2);
+      caption.setEllipsize(TextUtils.TruncateAt.END);
+      LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
+      capLp.topMargin = dp(8);
+      tile.addView(caption, capLp);
+      Runnable action = actions[i];
+      tile.setContentDescription(items[i][1]);
+      tile.setFocusable(true);
+      tile.setOnClickListener(
+          v -> {
+            feedback(v);
+            action.run();
+          });
+      pressAnimation(tile);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+      lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+      row.addView(tile, lp);
+    }
+    int rem = items.length % cols;
+    if (rem != 0 && row != null) {
+      for (int i = rem; i < cols; i++) {
+        LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 1, 1);
+        spacer.setMargins(dp(4), dp(4), dp(4), dp(4));
+        row.addView(new View(this), spacer);
+      }
+    }
   }
 
   @Override

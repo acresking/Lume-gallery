@@ -89,6 +89,23 @@ final class GalleryIcons extends Drawable {
     PATHS.put(
         "lock", "M5,10 L19,10 L19,21 L5,21 Z M8,10 L8,7 A4,4 0,0 1,16,7 L16,10 M12,14 L12,17");
     PATHS.put("clock", "M12,2 A10,10 0,1 0,12,22 A10,10 0,1 0,12,2 M12,6 L12,12 L16,14");
+    PATHS.put("chevron", "M15,6 L9,12 L15,18");
+    PATHS.put("next", "M6,5 L14,12 L6,19 Z M17,5 L17,19");
+    PATHS.put("prev", "M18,5 L10,12 L18,19 Z M7,5 L7,19");
+    PATHS.put(
+        "shuffle",
+        "M3,7 L8,7 L15,17 L21,17 M18,14 L21,17 L18,20 M3,17 L8,17 L10.5,13.5 M13.5,10.5"
+            + " L15,7 L21,7 M18,4 L21,7 L18,10");
+    PATHS.put("timer", "M9,2 L15,2 M12,5 A8,8 0,1 0,12,21 A8,8 0,1 0,12,5 M12,9 L12,13 L15,15");
+    PATHS.put("pause", "M7,5 L10,5 L10,19 L7,19 Z M14,5 L17,5 L17,19 L14,19 Z");
+    PATHS.put(
+        "collage",
+        "M4,4 L11,4 L11,13 L4,13 Z M14,4 L20,4 L20,9 L14,9 Z M14,12 L20,12 L20,20 L14,20 Z"
+            + " M4,16 L11,16 L11,20 L4,20 Z");
+    PATHS.put(
+        "sticker",
+        "M5,3 L19,3 Q21,3 21,5 L21,14 L14,21 L5,21 Q3,21 3,19 L3,5 Q3,3 5,3 M14,21 L14,15"
+            + " Q14,14 15,14 L21,14");
   }
 
   GalleryIcons(String name, int color) {
