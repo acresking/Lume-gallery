@@ -183,4 +183,32 @@ public class PeoplePlaceRegressionTest {
     samples.add("consistent", new float[] {.82f, 0, .57236f});
     assertEquals("consistent", samples.match(new float[] {1, 0, 0}, .55, Collections.emptySet()));
   }
+
+  @Test
+  public void exactPixelCopiesRetainEveryPersonAcrossBatchesAndMerges() throws Exception {
+    Bitmap first = Bitmap.createBitmap(8, 6, Bitmap.Config.ARGB_8888);
+    first.eraseColor(Color.BLUE);
+    Bitmap copy = first.copy(Bitmap.Config.ARGB_8888, true);
+    String key = FaceCopies.hash(first);
+    assertEquals(key, FaceCopies.hash(copy));
+    copy.setPixel(3, 2, Color.RED);
+    assertNotEquals(key, FaceCopies.hash(copy));
+    FaceCopies assignments = new FaceCopies(new JSONObject());
+    assignments.put(key, new LinkedHashSet<>(List.of("a", "b")));
+    Set<String> profiles = new HashSet<>(List.of("a", "b"));
+    FaceCopies loaded = new FaceCopies(assignments.json(profiles));
+    assertEquals(List.of("a", "b"), loaded.get(key, profiles));
+    assertTrue(loaded.get(key, Set.of("a")).isEmpty());
+    loaded.remap("b", "known");
+    assertEquals(List.of("a", "known"), loaded.get(key, Set.of("a", "known")));
+  }
+
+  @Test
+  public void nearbyCoordinatesOnDifferentCellSidesUseSamePlace() {
+    double lat = 32.08499, next = 32.08501, lon = 34.78;
+    String key = PlaceCluster.key(lat, lon);
+    assertNotEquals(key, PlaceCluster.key(next, lon));
+    assertEquals(key, PlaceCluster.closestKey(next, lon, Map.of(key, new double[] {lat, lon})));
+    assertNotEquals(key, PlaceCluster.closestKey(32.2, lon, Map.of(key, new double[] {lat, lon})));
+  }
 }

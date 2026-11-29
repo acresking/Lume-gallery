@@ -16,6 +16,18 @@ final class AutomaticPeople {
     host = a;
   }
 
+  private boolean facesEnabled() {
+    return host.prefs.getBoolean("autoPeople", true)
+        && LocalModels.installed(host, "faces")
+        && LocalModels.installed(host, "facegroup");
+  }
+
+  private boolean placesEnabled() {
+    return host.prefs.getBoolean("autoPlaces", true)
+        && host.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+            == android.content.pm.PackageManager.PERMISSION_GRANTED;
+  }
+
   void maybe() {
     if (paused
         || queued
@@ -23,10 +35,8 @@ final class AutomaticPeople {
         || host.destroyed
         || host.ai == null
         || host.ai.busy
-        || !host.prefs.getBoolean("autoPeople", true)
         || !host.prefs.getBoolean("autoOrganizeForeground", true)
-        || !LocalModels.installed(host, "faces")
-        || !LocalModels.installed(host, "facegroup")) return;
+        || (!facesEnabled() && !placesEnabled())) return;
     if (host.prefs.getBoolean("organizeCharging", false)) {
       android.os.BatteryManager battery = host.getSystemService(android.os.BatteryManager.class);
       if (battery != null && !battery.isCharging()) return;
@@ -38,7 +48,7 @@ final class AutomaticPeople {
             && battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) > 0
             && battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) < 15))
       return;
-    long signature = 1;
+    long signature = (facesEnabled() ? 1 : 0) + (placesEnabled() ? 2 : 0);
     for (MainActivity.Media m : host.media)
       signature = 31 * signature + OrganizeEngine.fingerprint(m).hashCode();
     if (signature == completedSignature) return;
@@ -56,8 +66,7 @@ final class AutomaticPeople {
                 boolean pending = false;
                 try {
                   OrganizeEngine.Result result =
-                      OrganizeEngine.run(
-                          host, token, 12, true, host.prefs.getBoolean("autoPlaces", true));
+                      OrganizeEngine.run(host, token, 12, facesEnabled(), placesEnabled());
                   pending = result.pending;
                   host.prefs.edit().putString("organizeStatus", result.message).apply();
                   if (!result.pending && !token.get()) completedSignature = scanned;

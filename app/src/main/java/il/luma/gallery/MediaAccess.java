@@ -79,9 +79,28 @@ final class MediaAccess {
     Uri source = media.uri;
     if ("media".equals(source.getAuthority())
         && c.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION)
-            == PackageManager.PERMISSION_GRANTED) source = MediaStore.setRequireOriginal(source);
+            == PackageManager.PERMISSION_GRANTED) {
+      try {
+        double[] point = readLocation(c, MediaStore.setRequireOriginal(source), media.video());
+        if (point != null) return point;
+      } catch (IllegalArgumentException
+          | UnsupportedOperationException
+          | java.io.IOException rejected) {
+        // Some OEM providers do not implement the original-media URI for every format.
+        try {
+          return readLocation(c, source, media.video());
+        } catch (Exception fallback) {
+          rejected.addSuppressed(fallback);
+          throw rejected;
+        }
+      }
+    }
+    return readLocation(c, source, media.video());
+  }
+
+  private static double[] readLocation(Context c, Uri source, boolean video) throws Exception {
     double[] point;
-    if (media.video()) {
+    if (video) {
       try (android.media.MediaMetadataRetriever reader =
           new android.media.MediaMetadataRetriever()) {
         reader.setDataSource(c, source);
