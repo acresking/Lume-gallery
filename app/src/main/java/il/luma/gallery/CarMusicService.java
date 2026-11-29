@@ -85,6 +85,16 @@ public final class CarMusicService extends MediaLibraryService {
         List<MediaItem> resolved = new ArrayList<>();
         if (unlocked()) for (MediaItem item : requested) {
           MusicCatalog.Song song = MusicCatalog.find(CarMusicService.this, item.mediaId);
+          if (song == null && item.requestMetadata.searchQuery != null) {
+            String query = item.requestMetadata.searchQuery.trim().toLowerCase(Locale.ROOT);
+            for (MusicCatalog.Song candidate : MusicCatalog.read(CarMusicService.this)) {
+              String description = (candidate.title() + " " + candidate.artist()).toLowerCase(Locale.ROOT);
+              if (query.isEmpty() || description.contains(query)) {
+                song = candidate;
+                break;
+              }
+            }
+          }
           if (song != null) resolved.add(song.item());
         }
         return resolved;
