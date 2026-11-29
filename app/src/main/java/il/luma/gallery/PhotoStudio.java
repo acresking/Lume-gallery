@@ -183,6 +183,7 @@ final class PhotoStudio extends Dialog {
                   if (!isShowing()) return;
                   originalPreview = image;
                   loading = false;
+                  if (mode.equals("filters")) showPanel();
                   refresh();
                 });
           } catch (Exception e) {
@@ -295,6 +296,56 @@ final class PhotoStudio extends Dialog {
         row.addView(button, lp);
       }
       panel.addView(row);
+    }
+  }
+
+  private void filterPreviews() {
+    String[] names = {"מקורי", "חי", "שחור־לבן", "חם", "קר", "דהוי", "ספיה", "קולנועי", "וינטג׳"};
+    HorizontalScrollView scroll = new HorizontalScrollView(a);
+    scroll.setHorizontalScrollBarEnabled(false);
+    scroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+    LinearLayout tiles = a.row();
+    scroll.addView(tiles);
+    View active = null;
+    Bitmap sample = edit.base == null ? originalPreview : edit.base;
+    PhotoRecipe colors = edit.copy();
+    for (int i = 0; i < names.length; i++) {
+      final int index = i;
+      boolean selected = edit.filter == i;
+      LinearLayout tile = a.column();
+      tile.setGravity(Gravity.CENTER);
+      tile.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(6));
+      tile.setBackground(a.rounded(selected ? 0xff493760 : StudioUI.SURFACE, 14));
+      tile.setSelected(selected);
+      tile.setFocusable(true);
+      tile.setContentDescription(names[i]);
+      ImageView cover = new ImageView(a);
+      cover.setBackground(a.rounded(0xff272230, 10));
+      cover.setClipToOutline(true);
+      cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      cover.setImageBitmap(sample);
+      colors.filter = i;
+      cover.setColorFilter(new ColorMatrixColorFilter(colors.colors()));
+      tile.addView(cover, new LinearLayout.LayoutParams(-1, a.dp(64)));
+      TextView name = a.label(names[i], 12, selected ? StudioUI.ACCENT : Color.WHITE, selected);
+      name.setGravity(Gravity.CENTER);
+      name.setMinHeight(a.dp(24));
+      tile.addView(name, new LinearLayout.LayoutParams(-1, -2));
+      tile.setOnClickListener(v -> change(() -> edit.filter = index));
+      a.pressAnimation(tile);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(82), -2);
+      lp.setMarginEnd(a.dp(6));
+      tiles.addView(tile, lp);
+      if (selected) active = tile;
+    }
+    panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+    if (active != null) {
+      View tile = active;
+      scroll.post(
+          () -> {
+            int desired = tile.getLeft() + tile.getWidth() / 2 - scroll.getWidth() / 2;
+            scroll.scrollTo(Math.max(0, desired), 0);
+          });
     }
   }
 
@@ -418,12 +469,7 @@ final class PhotoStudio extends Dialog {
         panel.addView(text("יישור עשוי להשאיר שוליים שקופים; אפשר להסירם בחיתוך חופשי.", 11));
         break;
       case "filters":
-        choices(
-            new String[] {
-              "מקורי", "חי", "שחור־לבן", "חם", "קר", "דהוי", "ספיה", "קולנועי", "וינטג׳"
-            },
-            edit.filter,
-            n -> edit.filter = n);
+        filterPreviews();
         break;
       case "detail":
         slider(
