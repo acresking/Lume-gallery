@@ -5,8 +5,6 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.os.*;
-import android.provider.MediaStore;
-import androidx.exifinterface.media.ExifInterface;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -50,7 +48,7 @@ final class OrganizeEngine {
           requestPlaces
               && context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION)
                   == PackageManager.PERMISSION_GRANTED;
-      if (!MediaAccess.canRead(context)) {
+      if (!MediaAccess.canRead(context) && !places) {
         result.message = "ממתין להרשאת תמונות";
         return result;
       }
@@ -59,6 +57,11 @@ final class OrganizeEngine {
         return result;
       }
       ArrayList<MainActivity.Media> photos = MediaAccess.images(context);
+      if (places) photos.addAll(MediaAccess.videos(context));
+      if (photos.isEmpty()) {
+        result.message = "אין מדיה זמינה לסריקה";
+        return result;
+      }
       Set<String> visible = new HashSet<>(), fingerprints = new HashSet<>();
       for (var m : photos) {
         visible.add(m.uri.toString());
@@ -97,7 +100,7 @@ final class OrganizeEngine {
       FaceSamples samples =
           new FaceSamples(new JSONObject(PrivateData.read(context, "faceSamples", "{}")), vectors);
       if (faces && prefs.getInt("faceGroupingSchema", 0) < 2) faceDone.clear();
-      if (places && prefs.getInt("placeGroupingSchema", 0) < 2) placeDone.clear();
+      if (places && prefs.getInt("placeGroupingSchema", 0) < 3) placeDone.clear();
       Map<String, double[]> exactPlaces = new HashMap<>();
       JSONObject coverQuality = new JSONObject(PrivateData.read(context, "faceCoverQuality", "{}"));
       boolean changed = false;
@@ -108,7 +111,7 @@ final class OrganizeEngine {
           if (cancel.get() || Thread.currentThread().isInterrupted()) break;
           String fp = fingerprint(m);
           if (retries.optLong(fp, 0) > now) continue;
-          boolean findFaces = faces && !faceDone.contains(fp),
+          boolean findFaces = faces && !m.video() && !faceDone.contains(fp),
               findPlace = places && !placeDone.contains(fp);
           if (!findFaces && !findPlace) continue;
           if (result.processed >= limit) {
@@ -171,12 +174,8 @@ final class OrganizeEngine {
             }
           }
           if (findPlace) {
-            try (InputStream stream =
-                context
-                    .getContentResolver()
-                    .openInputStream(MediaStore.setRequireOriginal(m.uri))) {
-              if (stream == null) throw new IOException("קריאת המדיה נכשלה");
-              double[] gps = new ExifInterface(stream).getLatLong();
+            try {
+              double[] gps = MediaAccess.location(context, m);
               if (gps != null) {
                 String id = PlaceCluster.key(gps[0], gps[1]);
                 exactPlaces.putIfAbsent(id, gps.clone());
@@ -235,7 +234,7 @@ final class OrganizeEngine {
         nextProfiles.put(entry.getKey(), array);
       }
       faceDone.retainAll(fingerprints);
-      placeDone.retainAll(fingerprints);
+      if (places) placeDone.retainAll(fingerprints);
       ArrayList<String> stale = new ArrayList<>();
       for (var keys = retries.keys(); keys.hasNext(); ) {
         String key = keys.next();
@@ -294,7 +293,7 @@ final class OrganizeEngine {
               }
               for (int i = current.length() - 1; i >= 0; i--) {
                 JSONObject g = current.getJSONObject(i);
-                if (!isAutoGroup(g)) continue;
+                if (!isAutoGroup(g) || (!places && "place".equals(g.optString("kind")))) continue;
                 JSONArray old = g.optJSONArray("items"), kept = new JSONArray();
                 if (old != null)
                   for (int j = 0; j < old.length(); j++)
@@ -365,7 +364,7 @@ final class OrganizeEngine {
                       "faceSamples", PrivateData.encrypt(samples.json(retainedProfiles).toString()))
                   .putInt("faceGroupingSchema", faces ? 2 : prefs.getInt("faceGroupingSchema", 0))
                   .putInt(
-                      "placeGroupingSchema", places ? 2 : prefs.getInt("placeGroupingSchema", 0))
+                      "placeGroupingSchema", places ? 3 : prefs.getInt("placeGroupingSchema", 0))
                   .putStringSet("peopleScanned", faceDone)
                   .putStringSet("placesScanned", placeDone)
                   .putString("organizeRetries", retries.toString())

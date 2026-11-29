@@ -23,8 +23,26 @@ final class MediaAccess {
   }
 
   static ArrayList<MainActivity.Media> images(Context c) {
+    if (!canRead(c)) return new ArrayList<>();
+    return query(c, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+  }
+
+  static ArrayList<MainActivity.Media> videos(Context c) {
+    boolean allowed =
+        Build.VERSION.SDK_INT >= 33
+            ? c.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO)
+                    == PackageManager.PERMISSION_GRANTED
+                || (Build.VERSION.SDK_INT >= 34
+                    && c.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                        == PackageManager.PERMISSION_GRANTED)
+            : c.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    if (!allowed) return new ArrayList<>();
+    return query(c, MediaStore.Video.Media.EXTERNAL_CONTENT_URI);
+  }
+
+  private static ArrayList<MainActivity.Media> query(Context c, Uri collection) {
     ArrayList<MainActivity.Media> list = new ArrayList<>();
-    if (!canRead(c)) return list;
     String[] fields = {
       "_id",
       "_display_name",
@@ -38,19 +56,11 @@ final class MediaAccess {
       "date_modified"
     };
     try (Cursor cursor =
-        c.getContentResolver()
-            .query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                fields,
-                "is_trashed=0",
-                null,
-                "date_added DESC")) {
+        c.getContentResolver().query(collection, fields, "is_trashed=0", null, "date_added DESC")) {
       if (cursor != null)
         while (cursor.moveToNext()) {
           MainActivity.Media m = new MainActivity.Media();
-          m.uri =
-              ContentUris.withAppendedId(
-                  MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+          m.uri = ContentUris.withAppendedId(collection, cursor.getLong(0));
           m.name = cursor.getString(1);
           m.path = cursor.getString(2);
           m.mime = cursor.getString(3);
@@ -63,6 +73,29 @@ final class MediaAccess {
         }
     }
     return list;
+  }
+
+  static double[] location(Context c, MainActivity.Media media) throws Exception {
+    Uri source = media.uri;
+    if ("media".equals(source.getAuthority())
+        && c.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            == PackageManager.PERMISSION_GRANTED) source = MediaStore.setRequireOriginal(source);
+    double[] point;
+    if (media.video()) {
+      try (android.media.MediaMetadataRetriever reader =
+          new android.media.MediaMetadataRetriever()) {
+        reader.setDataSource(c, source);
+        point =
+            LocationNames.parseIso6709(
+                reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION));
+      }
+    } else {
+      try (java.io.InputStream stream = c.getContentResolver().openInputStream(source)) {
+        if (stream == null) throw new java.io.IOException("קריאת המדיה נכשלה");
+        point = new androidx.exifinterface.media.ExifInterface(stream).getLatLong();
+      }
+    }
+    return point != null && LocationNames.valid(point[0], point[1]) ? point : null;
   }
 
   static Bitmap decode(Context c, Uri uri, int max) throws Exception {
