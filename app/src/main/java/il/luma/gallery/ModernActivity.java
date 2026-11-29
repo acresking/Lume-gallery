@@ -36,6 +36,7 @@ public final class ModernActivity extends MainActivity {
   PhotoStudio photoStudio;
   VideoStudio videoStudio;
   AudioStudio audioStudio;
+  AudioPlayer audioPlayer;
   StickerStudio stickers;
   private java.util.function.Consumer<ArrayList<Uri>> editorPicker;
   private String settingsQuery = "";
@@ -3018,11 +3019,20 @@ public final class ModernActivity extends MainActivity {
   }
 
   private void openPickedMedia(Media file) {
-    if (file.mime.startsWith("audio/")) {
-      if (audioStudio != null) audioStudio.dismiss();
-      audioStudio = new AudioStudio(this, file);
-      audioStudio.show();
-    } else new Viewer(file, Collections.singletonList(file)).show();
+    if (file.mime.startsWith("audio/")) openAudioPlayer(file, 0);
+    else new Viewer(file, Collections.singletonList(file)).show();
+  }
+
+  void openAudioPlayer(Media file, long position) {
+    if (audioPlayer != null) audioPlayer.dismiss();
+    audioPlayer = new AudioPlayer(this, file, position);
+    audioPlayer.show();
+  }
+
+  void openAudioEditor(Media file, long position) {
+    if (audioStudio != null) audioStudio.dismiss();
+    audioStudio = new AudioStudio(this, file, position);
+    audioStudio.show();
   }
 
   void renameMedia(Media item, String next, boolean requestPermission) {
@@ -3909,6 +3919,7 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onStop() {
+    if (audioPlayer != null) audioPlayer.pause();
     if (audioStudio != null) audioStudio.pause();
     if (recycle != null && recycle.bin != null) recycle.bin.pause();
     galleryActive = false;
@@ -3927,6 +3938,7 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onDestroy() {
+    if (audioPlayer != null) audioPlayer.dismiss();
     if (audioStudio != null) audioStudio.dismiss();
     editorPicker = null;
     if (recycle != null) recycle.close();
