@@ -35,6 +35,8 @@ public final class ModernActivity extends MainActivity {
   SubjectStudio subjectStudio;
   PhotoStudio photoStudio;
   VideoStudio videoStudio;
+  AudioStudio audioStudio;
+  StickerStudio stickers;
   private java.util.function.Consumer<ArrayList<Uri>> editorPicker;
   private String settingsQuery = "";
   private String settingsCategory = "הכול";
@@ -143,6 +145,7 @@ public final class ModernActivity extends MainActivity {
               });
     io.execute(() -> EditorFiles.clean(this));
     recycle = new RecycleController(this, state);
+    stickers = new StickerStudio(this);
     ai = new AiController(this);
     peoplePlaces = new PeoplePlaces(this);
     automaticPeople = new AutomaticPeople(this);
@@ -3006,13 +3009,20 @@ public final class ModernActivity extends MainActivity {
             Media file = MediaFileActions.read(this, uri, mime);
             runOnUiThread(
                 () -> {
-                  if (!destroyed && !isFinishing())
-                    new Viewer(file, Collections.singletonList(file)).show();
+                  if (!destroyed && !isFinishing()) openPickedMedia(file);
                 });
           } catch (Exception e) {
             runOnUiThread(() -> message("פתיחת קובץ", e.getMessage()));
           }
         });
+  }
+
+  private void openPickedMedia(Media file) {
+    if (file.mime.startsWith("audio/")) {
+      if (audioStudio != null) audioStudio.dismiss();
+      audioStudio = new AudioStudio(this, file);
+      audioStudio.show();
+    } else new Viewer(file, Collections.singletonList(file)).show();
   }
 
   void renameMedia(Media item, String next, boolean requestPermission) {
@@ -3743,7 +3753,8 @@ public final class ModernActivity extends MainActivity {
       "ניקוי אוטומטי",
       "התאמת התצוגה",
       "כספת מוצפנת",
-      "פתח קובץ מהמכשיר"
+      "פתח קובץ מהמכשיר",
+      "סטודיו סטיקרים"
     };
     new PrivacyDialogBuilder(this)
         .setTitle("כל כלי הגלריה")
@@ -3797,6 +3808,9 @@ public final class ModernActivity extends MainActivity {
                 case 15:
                   pickMediaFile();
                   break;
+                case 16:
+                  stickers.showPack();
+                  break;
                 case 13:
                   settingsQuery = "";
                   tab = "settings";
@@ -3809,6 +3823,17 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
+    if (request == StickerStudio.PICK) {
+      if (result == RESULT_OK && data != null && data.getData() != null && stickers != null)
+        stickers.openPhoto(data.getData(), false);
+      return;
+    }
+    if (request == StickerStudio.WA_IMPORT) {
+      String problem = data == null ? null : data.getStringExtra("validation_error");
+      if (result != RESULT_OK && problem != null && !problem.isBlank())
+        message("ייבוא סטיקרים", problem);
+      return;
+    }
     if (request == MediaFileActions.PICK) {
       if (result == RESULT_OK && data != null) openMediaFile(data.getData(), data.getType());
       return;
@@ -3884,6 +3909,7 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onStop() {
+    if (audioStudio != null) audioStudio.pause();
     if (recycle != null && recycle.bin != null) recycle.bin.pause();
     galleryActive = false;
     ui.removeCallbacks(refreshFromMedia);
@@ -3901,6 +3927,7 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onDestroy() {
+    if (audioStudio != null) audioStudio.dismiss();
     editorPicker = null;
     if (recycle != null) recycle.close();
     if (photoStudio != null) photoStudio.dismiss();

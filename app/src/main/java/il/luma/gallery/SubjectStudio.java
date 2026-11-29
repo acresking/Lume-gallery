@@ -181,6 +181,16 @@ final class SubjectStudio extends Dialog {
     format.setPadding(host.dp(16), host.dp(8), host.dp(16), host.dp(8));
     format.setOnCheckedChangeListener((v, on) -> sticker = on);
     tools.addView(format);
+    tools.addView(
+        StudioUI.control(
+            host,
+            "ערוך כסטיקר לחבילה",
+            () -> {
+              if (saving || host.stickers == null) return;
+              Bitmap snapshot = board.image.copy(Bitmap.Config.ARGB_8888, false);
+              host.stickers.edit(snapshot, null, true);
+            },
+            true));
     LinearLayout actions = host.row();
     actions.setPadding(host.dp(12), host.dp(8), host.dp(12), host.dp(16));
     actions.addView(

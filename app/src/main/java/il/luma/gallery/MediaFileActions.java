@@ -181,7 +181,7 @@ final class MediaFileActions {
       // Some content providers offer an input stream but no metadata projection.
     }
     media.mime = mime(media.name, context.getContentResolver().getType(uri), suppliedMime);
-    if (media.mime == null) throw new IOException("סוג הקובץ לא זוהה כתמונה או כסרטון");
+    if (media.mime == null) throw new IOException("סוג הקובץ לא זוהה כתמונה, סרטון או קובץ שמע");
     return media;
   }
 
@@ -189,6 +189,12 @@ final class MediaFileActions {
     String ext = extension(name).toLowerCase(Locale.ROOT);
     String known =
         switch (ext) {
+          case "flac" -> "audio/flac";
+          case "opus" -> "audio/opus";
+          case "m4a", "m4b" -> "audio/mp4";
+          case "wav" -> "audio/wav";
+          case "ogg", "oga" -> "audio/ogg";
+          case "aiff", "aif" -> "audio/aiff";
           case "gif" -> "image/gif";
           case "apng" -> "image/apng";
           case "mkv" -> "video/x-matroska";
@@ -211,6 +217,6 @@ final class MediaFileActions {
   private static boolean concreteMedia(String type) {
     return type != null
         && !type.endsWith("/*")
-        && (type.startsWith("image/") || type.startsWith("video/"));
+        && (type.startsWith("image/") || type.startsWith("video/") || type.startsWith("audio/"));
   }
 }
