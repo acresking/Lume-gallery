@@ -68,9 +68,10 @@ final class FaceSamples {
     if (winner == null || runner == null || next <= threshold || best - next >= .035) return winner;
     // A close score from one exemplar must not outweigh consistent matches to two views.
     double support = secondScore(winner, vector), competingSupport = secondScore(runner, vector);
-    return support >= Math.max(.60, threshold + .04) && support >= competingSupport + .08
-        ? winner
-        : null;
+    double supportFloor = Math.max(.60, threshold + .04);
+    if (support >= supportFloor && support >= competingSupport + .08) return winner;
+    if (competingSupport >= supportFloor && competingSupport >= support + .08) return runner;
+    return null;
   }
 
   private double secondScore(String id, float[] vector) {

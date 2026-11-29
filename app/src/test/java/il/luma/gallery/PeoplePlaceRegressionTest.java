@@ -172,4 +172,15 @@ public class PeoplePlaceRegressionTest {
     prefs.edit().putBoolean("placeNames", false).commit();
     assertEquals("", LocationNames.resolve(context, 21.234, 67.890));
   }
+
+  @Test
+  public void twoViewsCanResolveACloseSingleExample() {
+    Map<String, float[]> legacy = new LinkedHashMap<>();
+    legacy.put("single", new float[] {.95f, .31225f, 0});
+    legacy.put("consistent", new float[] {.94f, .34117f, 0});
+    FaceSamples samples = new FaceSamples(new JSONObject(), legacy);
+    assertNull(samples.match(new float[] {1, 0, 0}, .55, Collections.emptySet()));
+    samples.add("consistent", new float[] {.82f, 0, .57236f});
+    assertEquals("consistent", samples.match(new float[] {1, 0, 0}, .55, Collections.emptySet()));
+  }
 }

@@ -243,7 +243,7 @@
 
 ## בנייה ובדיקות
 
-Android Studio עם SDK 35 ו־JDK 17 ומעלה:
+Android Studio עם SDK 35 ו־JDK 21:
 
 ```sh
 ./gradlew assembleDebug lintDebug testDebugUnitTest

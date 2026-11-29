@@ -2342,6 +2342,11 @@ public final class ModernActivity extends MainActivity {
             }));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.setMargins(dp(22), 0, dp(22), dp(8));
+    if (floatingChrome && timeline != null) {
+      lp.topMargin = dp(HEADER_HEIGHT);
+      timeline.setPadding(
+          timeline.getPaddingLeft(), 0, timeline.getPaddingRight(), timeline.getPaddingBottom());
+    }
     body.addView(searchBox, 0, lp);
     query.addTextChangedListener(
         new TextWatcher() {
@@ -3871,6 +3876,11 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
+    if (request == SemanticGallery.PICK_MODEL) {
+      if (result == RESULT_OK && data != null && semanticGallery != null)
+        semanticGallery.importModel(data.getData());
+      return;
+    }
     if (request == StickerStudio.PICK) {
       if (result == RESULT_OK && data != null && data.getData() != null && stickers != null)
         stickers.openPhoto(data.getData(), false);

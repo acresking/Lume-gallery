@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Opt-in on-device content search. The model download never includes media or queries. */
 final class SemanticGallery {
+  static final int PICK_MODEL = 79;
   static final long MODEL_BYTES = 387710976;
   private static final int DIMENSIONS = 256, BATCH = 80, RESULT_LIMIT = 60;
   private static final String MODEL_SHA =
@@ -34,7 +35,7 @@ final class SemanticGallery {
   private AlertDialog dialog;
   private TextView status;
   private EditText query;
-  private Button install, scan, find, stop, remove;
+  private Button install, importFile, scan, find, stop, remove;
   private static final String QUERY_PREFIX = "task: search query | text: ";
 
   SemanticGallery(ModernActivity host) {
@@ -58,6 +59,16 @@ final class SemanticGallery {
     query.setFilters(
         new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(200)});
     install = host.button("הורד מודל מקומי · 388 MB", () -> perform(this::download));
+    importFile =
+        host.button(
+            "בחר קובץ מודל שהורדת",
+            () ->
+                host.startActivityForResult(
+                    new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+                        .setType("*/*")
+                        .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    PICK_MODEL));
     scan =
         host.button(
             "סרוק עד 80 פריטים נוספים",
@@ -89,6 +100,7 @@ final class SemanticGallery {
                     .setNegativeButton("ביטול", null)
                     .show());
     page.addView(install);
+    page.addView(importFile);
     page.addView(scan);
     page.addView(find);
     page.addView(stop);
@@ -109,6 +121,7 @@ final class SemanticGallery {
             || Arrays.asList(Build.SUPPORTED_ABIS).contains("x86_64");
     boolean installed = model.length() == MODEL_BYTES;
     install.setEnabled(!busy && !installed && supported);
+    importFile.setEnabled(!busy && !installed && supported);
     scan.setEnabled(!busy && installed && supported);
     find.setEnabled(!busy && installed && supported);
     stop.setEnabled(busy);
@@ -161,21 +174,42 @@ final class SemanticGallery {
         });
   }
 
+  void importModel(android.net.Uri uri) {
+    if (uri == null || !"content".equals(uri.getScheme()) || dialog == null) return;
+    perform(
+        () -> {
+          try (InputStream in = host.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("לא ניתן לפתוח את קובץ המודל.");
+            return installFrom(in);
+          }
+        });
+  }
+
   private String download() throws Exception {
+    HttpURLConnection request = (HttpURLConnection) new URL(MODEL_URL).openConnection();
+    request.setConnectTimeout(20000);
+    request.setReadTimeout(20000);
+    try {
+      if (request.getResponseCode() != 200)
+        throw new IOException("הורדת המודל לא זמינה כרגע. אפשר לבחור קובץ מודל שהורדת.");
+      try (InputStream in = request.getInputStream()) {
+        return installFrom(in);
+      }
+    } finally {
+      request.disconnect();
+    }
+  }
+
+  private String installFrom(InputStream in) throws Exception {
     if (!directory.isDirectory() && !directory.mkdirs())
       throw new IOException("לא ניתן להכין תיקייה");
     if (directory.getUsableSpace() < MODEL_BYTES + 32_000_000)
       throw new IOException("אין מספיק מקום פנוי למודל.");
     File partial = new File(directory, "model.part");
-    HttpURLConnection request = (HttpURLConnection) new URL(MODEL_URL).openConnection();
-    request.setConnectTimeout(20000);
-    request.setReadTimeout(20000);
     MessageDigest digest = MessageDigest.getInstance("SHA-256");
     try {
-      if (request.getResponseCode() != 200) throw new IOException("הורדת המודל לא זמינה כרגע.");
       long count = 0, reported = 0;
-      try (InputStream in = request.getInputStream();
-          OutputStream out = new FileOutputStream(partial)) {
+      try (OutputStream out = new FileOutputStream(partial)) {
         byte[] buffer = new byte[65536];
         for (int n; !canceled.get() && (n = in.read(buffer)) != -1; ) {
           count += n;
@@ -183,7 +217,7 @@ final class SemanticGallery {
           digest.update(buffer, 0, n);
           out.write(buffer, 0, n);
           if (count - reported >= 4_000_000) {
-            progress("מוריד מודל · " + (count * 100 / MODEL_BYTES) + "%");
+            progress("מתקין מודל · " + (count * 100 / MODEL_BYTES) + "%");
             reported = count;
           }
         }
@@ -194,7 +228,6 @@ final class SemanticGallery {
       if (!partial.renameTo(model)) throw new IOException("שמירת המודל נכשלה.");
       return "המודל הותקן. אפשר להתחיל לסרוק.";
     } finally {
-      request.disconnect();
       partial.delete();
     }
   }
