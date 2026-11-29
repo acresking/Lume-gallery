@@ -222,20 +222,23 @@ final class PlacesMap extends Dialog {
     return new android.graphics.drawable.BitmapDrawable(host.getResources(), bitmap);
   }
 
-  void add(double lat, double lon, String name, MainActivity.Media item) {
+  private final LinkedHashMap<String, double[]> placeAnchors = new LinkedHashMap<>();
+
+  PlaceCluster add(double lat, double lon, String name, MainActivity.Media item) {
     if (item == null) {
       centerMarker = new Marker(map);
       centerMarker.setIcon(pin());
       centerMarker.setPosition(new GeoPoint(lat, lon));
       centerMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
       map.getOverlays().add(centerMarker);
-      return;
+      return null;
     }
-    String key = PlaceCluster.key(lat, lon);
+    String key = PlaceCluster.closestKey(lat, lon, placeAnchors);
     PlaceCluster group = clusters.get(key);
     if (group == null) {
       group = new PlaceCluster(lat, lon);
       clusters.put(key, group);
+      placeAnchors.put(key, new double[] {lat, lon});
       group.marker = new Marker(map);
       group.marker.setPosition(new GeoPoint(lat, lon));
       group.marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
@@ -277,11 +280,12 @@ final class PlacesMap extends Dialog {
           });
     }
     map.invalidate();
+    return group;
   }
 
   void select(MainActivity.Media item, String name) {
-    add(latitude, longitude, name, item);
-    PlaceCluster group = clusters.get(PlaceCluster.key(latitude, longitude));
+    PlaceCluster group = add(latitude, longitude, name, item);
+    if (group == null) return;
     group.name = name;
     selectGroup(group);
     loadLibrary();
@@ -366,6 +370,7 @@ final class PlacesMap extends Dialog {
     host.io.execute(
         () -> {
           LinkedHashMap<String, PlaceCluster> collected = new LinkedHashMap<>();
+          LinkedHashMap<String, double[]> anchors = new LinkedHashMap<>();
           for (MainActivity.Media item : items) {
             if (canceled.get()) break;
             double[] gps = indexed.get(item.uri.toString());
@@ -374,12 +379,13 @@ final class PlacesMap extends Dialog {
               gps = readPoint(item);
             }
             if (gps == null || !LocationNames.valid(gps[0], gps[1])) continue;
-            String key = PlaceCluster.key(gps[0], gps[1]);
+            String key = PlaceCluster.closestKey(gps[0], gps[1], anchors);
             PlaceCluster group = collected.get(key);
             if (group == null) {
               if (collected.size() >= 500) continue;
               group = new PlaceCluster(gps[0], gps[1]);
               collected.put(key, group);
+              anchors.put(key, gps);
             }
             group.add(item);
           }
@@ -390,9 +396,7 @@ final class PlacesMap extends Dialog {
                 for (PlaceCluster group : collected.values()) {
                   if (group.members.isEmpty()) continue;
                   MainActivity.Media first = group.members.values().iterator().next();
-                  add(group.latitude, group.longitude, "", first);
-                  PlaceCluster target =
-                      clusters.get(PlaceCluster.key(group.latitude, group.longitude));
+                  PlaceCluster target = add(group.latitude, group.longitude, "", first);
                   target.members.putAll(group.members);
                   target.marker.setIcon(photoPin(target));
                   total += group.members.size();
@@ -436,6 +440,7 @@ final class PlacesMap extends Dialog {
       if (locationGallery != null) locationGallery.dismiss();
       selectedCluster = null;
       clusters.clear();
+      placeAnchors.clear();
       map.onPause();
       map.onDetach();
     }

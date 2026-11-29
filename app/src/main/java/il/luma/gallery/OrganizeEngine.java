@@ -99,9 +99,26 @@ final class OrganizeEngine {
       }
       FaceSamples samples =
           new FaceSamples(new JSONObject(PrivateData.read(context, "faceSamples", "{}")), vectors);
-      if (faces && prefs.getInt("faceGroupingSchema", 0) < 2) faceDone.clear();
-      if (places && prefs.getInt("placeGroupingSchema", 0) < 3) placeDone.clear();
-      Map<String, double[]> exactPlaces = new HashMap<>();
+      boolean migrateFaces = faces && prefs.getInt("faceGroupingSchema", 0) < 3;
+      boolean migratePlaces = places && prefs.getInt("placeGroupingSchema", 0) < 4;
+      if (migrateFaces) faceDone.clear();
+      if (migratePlaces) placeDone.clear();
+      if (migrateFaces || migratePlaces) {
+        List<String> previousRetries = new ArrayList<>();
+        retries.keys().forEachRemaining(previousRetries::add);
+        for (String key : previousRetries) retries.remove(key);
+      }
+      FaceCopies copies =
+          new FaceCopies(new JSONObject(PrivateData.read(context, "faceCopies", "{}")));
+      Map<String, double[]> exactPlaces = new LinkedHashMap<>();
+      for (int i = 0; i < snapshot.length(); i++) {
+        JSONObject group = snapshot.getJSONObject(i);
+        if (!"place".equals(group.optString("kind"))) continue;
+        double lat = group.optDouble("latitude"), lon = group.optDouble("longitude");
+        String id = group.optString("id");
+        if (id.startsWith("place:") && LocationNames.valid(lat, lon))
+          exactPlaces.put(id.substring(6), new double[] {lat, lon});
+      }
       JSONObject coverQuality = new JSONObject(PrivateData.read(context, "faceCoverQuality", "{}"));
       boolean changed = false;
       long now = System.currentTimeMillis();
@@ -125,45 +142,56 @@ final class OrganizeEngine {
             Bitmap bitmap = null;
             try {
               bitmap = MediaAccess.decode(context, m.uri, 1000);
-              Set<String> matchedInPhoto = new HashSet<>();
-              ArrayList<Bitmap> faceCovers = new ArrayList<>();
-              int faceIndex = 0;
-              for (Bitmap face : detector.alignedFaces(bitmap, faceCovers)) {
-                Bitmap cover = faceCovers.get(faceIndex++);
-                try {
-                  if (cancel.get()) continue;
-                  float[] vector = engine.faceVector(face);
-                  String match =
-                      samples.match(vector, prefs.getFloat("faceSimilarity", .55f), matchedInPhoto);
-                  if (match == null) {
-                    match = UUID.randomUUID().toString();
-                    int number = vectors.size() + 1;
-                    String name = "אדם " + number;
-                    while (usedNames.contains(name)) name = "אדם " + (++number);
-                    usedNames.add(name);
-                    vectors.put(match, vector);
-                    members.put(match, new LinkedHashSet<>());
-                    names.put(match, name);
+              Set<String> matchedInPhoto = new LinkedHashSet<>();
+              String pixelKey = FaceCopies.hash(bitmap);
+              List<String> assigned = copies.get(pixelKey, members.keySet());
+              for (String match : assigned) {
+                members.get(match).add(m.uri.toString());
+                matchedInPhoto.add(match);
+                result.faces++;
+              }
+              if (assigned.isEmpty()) {
+                ArrayList<Bitmap> faceCovers = new ArrayList<>();
+                int faceIndex = 0;
+                for (Bitmap face : detector.alignedFaces(bitmap, faceCovers)) {
+                  Bitmap cover = faceCovers.get(faceIndex++);
+                  try {
+                    if (cancel.get()) continue;
+                    float[] vector = engine.faceVector(face);
+                    String match =
+                        samples.match(
+                            vector, prefs.getFloat("faceSimilarity", .55f), matchedInPhoto);
+                    if (match == null) {
+                      match = UUID.randomUUID().toString();
+                      int number = vectors.size() + 1;
+                      String name = "אדם " + number;
+                      while (usedNames.contains(name)) name = "אדם " + (++number);
+                      usedNames.add(name);
+                      vectors.put(match, vector);
+                      members.put(match, new LinkedHashSet<>());
+                      names.put(match, name);
+                    }
+                    int quality = Math.min(cover.getWidth(), cover.getHeight());
+                    if (!new File(new File(context.getFilesDir(), "people-covers"), match + ".enc")
+                            .isFile()
+                        || quality > coverQuality.optInt(match, 0)) {
+                      Bitmap preview = PhotoRecipe.sampled(cover, 256);
+                      PrivateData.cover(context, match, preview);
+                      coverQuality.put(match, quality);
+                      if (preview != cover) preview.recycle();
+                    }
+                    samples.add(match, vector);
+                    matchedInPhoto.add(match);
+                    members.get(match).add(m.uri.toString());
+                    result.faces++;
+                  } finally {
+                    if (!face.isRecycled()) face.recycle();
+                    if (!cover.isRecycled()) cover.recycle();
                   }
-                  int quality = Math.min(cover.getWidth(), cover.getHeight());
-                  if (!new File(new File(context.getFilesDir(), "people-covers"), match + ".enc")
-                          .isFile()
-                      || quality > coverQuality.optInt(match, 0)) {
-                    Bitmap preview = PhotoRecipe.sampled(cover, 256);
-                    PrivateData.cover(context, match, preview);
-                    coverQuality.put(match, quality);
-                    if (preview != cover) preview.recycle();
-                  }
-                  samples.add(match, vector);
-                  matchedInPhoto.add(match);
-                  members.get(match).add(m.uri.toString());
-                  result.faces++;
-                } finally {
-                  if (!face.isRecycled()) face.recycle();
-                  if (!cover.isRecycled()) cover.recycle();
                 }
               }
               if (!cancel.get()) {
+                copies.put(pixelKey, matchedInPhoto);
                 faceDone.add(fp);
                 rescannedFaces.add(m.uri.toString());
               }
@@ -177,7 +205,7 @@ final class OrganizeEngine {
             try {
               double[] gps = MediaAccess.location(context, m);
               if (gps != null) {
-                String id = PlaceCluster.key(gps[0], gps[1]);
+                String id = PlaceCluster.closestKey(gps[0], gps[1], exactPlaces);
                 exactPlaces.putIfAbsent(id, gps.clone());
                 locations.computeIfAbsent(id, k -> new LinkedHashSet<>()).add(m.uri.toString());
                 result.places++;
@@ -349,6 +377,7 @@ final class OrganizeEngine {
                     break;
                   }
                 coverQuality.remove(pair.source());
+                copies.remap(pair.source(), pair.destination());
                 mergedPeople.add(pair.source());
               }
               for (String id : vectors.keySet())
@@ -362,9 +391,11 @@ final class OrganizeEngine {
                   .putString("faceCoverQuality", PrivateData.encrypt(coverQuality.toString()))
                   .putString(
                       "faceSamples", PrivateData.encrypt(samples.json(retainedProfiles).toString()))
-                  .putInt("faceGroupingSchema", faces ? 2 : prefs.getInt("faceGroupingSchema", 0))
+                  .putString(
+                      "faceCopies", PrivateData.encrypt(copies.json(retainedProfiles).toString()))
+                  .putInt("faceGroupingSchema", faces ? 3 : prefs.getInt("faceGroupingSchema", 0))
                   .putInt(
-                      "placeGroupingSchema", places ? 3 : prefs.getInt("placeGroupingSchema", 0))
+                      "placeGroupingSchema", places ? 4 : prefs.getInt("placeGroupingSchema", 0))
                   .putStringSet("peopleScanned", faceDone)
                   .putStringSet("placesScanned", placeDone)
                   .putString("organizeRetries", retries.toString())
