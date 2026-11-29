@@ -9,7 +9,8 @@ import androidx.media3.common.*;
 import android.content.ComponentName;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import androidx.media3.session.*;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -220,8 +221,10 @@ final class AudioPlayer extends Dialog {
 
   private void renderMetadata() {
     MediaMetadata metadata = player.getMediaMetadata();
-    track.setText(metadata.title == null ? (media == null ? "מתנגן עכשיו" : media.name) : metadata.title);
-    artist.setText(metadata.artist == null ? "" : metadata.artist);
+    CharSequence title = metadata.title == null ? (media == null ? "מתנגן עכשיו" : media.name) : metadata.title;
+    CharSequence by = metadata.artist == null ? "" : metadata.artist;
+    if (!android.text.TextUtils.equals(track.getText(), title)) track.setText(title);
+    if (!android.text.TextUtils.equals(artist.getText(), by)) artist.setText(by);
     artist.setVisibility(artist.getText().length() == 0 ? View.GONE : View.VISIBLE);
     byte[] image = metadata.artworkData;
     if (java.util.Arrays.equals(lastArtwork, image)) return;
