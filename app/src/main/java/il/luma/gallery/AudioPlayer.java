@@ -128,7 +128,7 @@ final class AudioPlayer extends Dialog {
     root.addView(transport);
     setContentView(root);
 
-    player = new ExoPlayer.Builder(host).build();
+    player = PlaybackEngines.local(host);
     player.setAudioAttributes(AudioAttributes.DEFAULT, true);
     player.setHandleAudioBecomingNoisy(true);
     player.addListener(

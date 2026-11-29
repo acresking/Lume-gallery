@@ -648,7 +648,8 @@ public final class ModernActivity extends MainActivity {
     dock.addView(nav, center);
     dock.addView(end, new LinearLayout.LayoutParams(dp(48), dp(48)));
     nav.setPadding(dp(6), dp(3), dp(6), dp(3));
-    GradientDrawable shell = rounded(floatingSurface(), 30);
+    GradientDrawable shell = glassSurface(30, false);
+    nav.setClipChildren(false);
     shell.setStroke(dp(1), prefs.getBoolean("light", true) ? 0x20453468 : 0x32c4aafa);
 
     nav.setBackground(shell);
@@ -658,17 +659,19 @@ public final class ModernActivity extends MainActivity {
       {"albums", "אלבומים", "albums"},
       {"tools", "כלים", "clean"}
     };
+    String previousTab = lastRenderedTab;
+    int previousIndex = previousTab.equals("media") ? 0 : previousTab.equals("albums") ? 1 : -1;
     for (String[] item : items) {
       boolean active = tab.equals(item[0]);
       LinearLayout cell = column();
       cell.setGravity(Gravity.CENTER);
       FrameLayout pill = new FrameLayout(this);
-      pill.setBackground(
-          rounded(
-              active
-                  ? (prefs.getBoolean("light", true) ? 0xffeee7fc : 0xff38304e)
-                  : Color.TRANSPARENT,
-              24));
+      View sheen = new View(this);
+      sheen.setBackground(glassSurface(24, true));
+      sheen.setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+      pill.setClipChildren(false);
+      cell.setClipChildren(false);
+      pill.addView(sheen, new FrameLayout.LayoutParams(-1, -1));
       ImageView image = new ImageView(this);
       image.setImageDrawable(new GalleryIcons(item[2], active ? accent : muted));
       pill.addView(image, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
@@ -676,15 +679,17 @@ public final class ModernActivity extends MainActivity {
       TextView caption = label(item[1], 11, active ? accent : muted, active);
       caption.setMaxLines(1);
       caption.setEllipsize(TextUtils.TruncateAt.END);
-      if (active && motion() && !tab.equals(lastRenderedTab)) {
-        pill.setScaleX(.90f);
-        pill.setScaleY(.90f);
-        pill.animate()
-            .scaleX(1)
-            .scaleY(1)
-            .setDuration(200)
-            .setInterpolator(new android.view.animation.DecelerateInterpolator())
-            .start();
+      if (active && motion() && previousIndex >= 0 && !tab.equals(previousTab)) {
+        sheen.setAlpha(0f);
+        int destination = item[0].equals("media") ? 0 : 1;
+        sheen.post(() -> {
+          if (!sheen.isAttachedToWindow()) return;
+          int direction = nav.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
+          sheen.setTranslationX(direction * (previousIndex - destination) * cell.getWidth());
+          sheen.setAlpha(.85f);
+          sheen.animate().translationX(0).alpha(1).setDuration(290)
+              .setInterpolator(new android.view.animation.DecelerateInterpolator(1.65f)).start();
+        });
       }
       LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
       cp.topMargin = dp(4);
@@ -718,12 +723,25 @@ public final class ModernActivity extends MainActivity {
     }
   }
 
+  private GradientDrawable glassSurface(int radius, boolean highlight) {
+    boolean light = prefs.getBoolean("light", true);
+    int[] colors = highlight
+        ? (light ? new int[]{0xfcffffff, 0xd7d8c2ff, 0xd5ffffff}
+            : new int[]{0xd780679d, 0xb54d3b69, 0xd545365c})
+        : (light ? new int[]{0xf6ffffff, 0xdff1e8fc, 0xe5e9e1f5}
+            : new int[]{0xe5433b56, 0xc51d1727, 0xe11d1828});
+    GradientDrawable out = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
+    out.setCornerRadius(dp(radius));
+    out.setStroke(dp(1), light ? 0x78ffffff : 0x69b9a4d6);
+    return out;
+  }
+
   private View floatingButton(String icon, String caption, Runnable action) {
     View control = iconButton(icon, caption, action);
     control.setSelected(false);
     control.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(0x336d52c7), rounded(floatingSurface(), 24), null));
+            ColorStateList.valueOf(0x336d52c7), glassSurface(24, false), null));
     pressAnimation(control);
     return control;
   }
@@ -1851,6 +1869,7 @@ public final class ModernActivity extends MainActivity {
   void drawMediaUtilities(LinearLayout c) {
     section(c, "סוגי מדיה");
     LinearLayout types = utilityGroup(c);
+    utilityRow(types, "sound", "מוזיקה", -1, this::showMusicLibrary);
     utilityRow(types, "video", "סרטונים", countKind("video"), () -> openCollection("videos"));
     utilityRow(
         types,
@@ -2953,6 +2972,7 @@ public final class ModernActivity extends MainActivity {
     super.onRequestPermissionsResult(code, permissions, grants);
     AutoOrganizeJob.schedule(this);
     if (code == 11) maybeRequestMediaLocation();
+    if (code == MusicCatalog.PERMISSION && MusicCatalog.allowed(this)) showMusicLibrary();
     if (code == 44
         && grants.length > 0
         && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -3030,6 +3050,41 @@ public final class ModernActivity extends MainActivity {
     videoStudio = new VideoStudio(this, media);
     videoStudio.mode = mode;
     videoStudio.show();
+  }
+
+  private void showMusicLibrary() {
+    if (!MusicCatalog.allowed(this)) {
+      new PrivacyDialogBuilder(this).setTitle("מוזיקה במכשיר")
+          .setMessage("אפשר לבחור קובץ אחד, או לאפשר גישה כדי להציג את ספריית המוזיקה גם ב־Android Auto.")
+          .setPositiveButton("אפשר גישה", (d, n) ->
+              requestPermissions(new String[] {MusicCatalog.permission()}, MusicCatalog.PERMISSION))
+          .setNeutralButton("בחר קובץ", (d, n) -> pickAudioFile())
+          .setNegativeButton("ביטול", null).show();
+      return;
+    }
+    io.execute(() -> {
+      List<MusicCatalog.Song> songs = MusicCatalog.read(this);
+      runOnUiThread(() -> {
+        if (destroyed || isFinishing()) return;
+        String[] labels = new String[songs.size()];
+        for (int i = 0; i < labels.length; i++) {
+          var song = songs.get(i);
+          labels[i] = song.title() + (song.artist().isBlank() ? "" : " · " + song.artist());
+        }
+        PrivacyDialogBuilder dialog = new PrivacyDialogBuilder(this);
+        dialog.setTitle("מוזיקה במכשיר").setNegativeButton("סגירה", null)
+            .setNeutralButton("בחר קובץ", (d, n) -> pickAudioFile());
+        if (labels.length == 0) dialog.setMessage("אין כרגע קובצי שמע בספריית המכשיר.");
+        else dialog.setItems(labels, (d, n) -> openAudioPlayer(songs.get(n).fileMedia(), 0));
+        dialog.show();
+      });
+    });
+  }
+
+  private void pickAudioFile() {
+    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
+        .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        MediaFileActions.PICK);
   }
 
   private void pickMediaFile() {
@@ -3380,7 +3435,7 @@ public final class ModernActivity extends MainActivity {
 
     private void playVideo(FrameLayout frame, Media item) {
       releaseVideo();
-      var player = new androidx.media3.exoplayer.ExoPlayer.Builder(ModernActivity.this).build();
+      var player = PlaybackEngines.local(ModernActivity.this);
       var playerView = new androidx.media3.ui.PlayerView(ModernActivity.this);
       activeVideo = player;
       videoControls = playerView;
