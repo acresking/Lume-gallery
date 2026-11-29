@@ -17,16 +17,21 @@ final class AudioStudio extends Dialog {
   final ModernActivity host;
   final MainActivity.Media media;
   ExoPlayer player;
+  private PlayerControlView controls;
+  private SeekBar startSlider, endSlider;
+  private final long initialPosition;
+  private boolean updatingBounds;
   EditText from, to;
   Button save, preview;
   long duration = C.TIME_UNSET;
   float gain = 1, speed = 1;
   boolean fades;
 
-  AudioStudio(ModernActivity host, MainActivity.Media media) {
+  AudioStudio(ModernActivity host, MainActivity.Media media, long initialPosition) {
     super(host, android.R.style.Theme_Material_NoActionBar);
     this.host = host;
     this.media = media;
+    this.initialPosition = initialPosition;
   }
 
   @Override
@@ -38,7 +43,7 @@ final class AudioStudio extends Dialog {
     body.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(16));
     scroll.addView(body);
     LinearLayout top = host.row();
-    top.addView(StudioUI.close(host, this::dismiss));
+    top.addView(StudioUI.close(host, this::returnToPlayer));
     var title = host.label("עורך שמע", 23, -1, true);
     top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
     body.addView(top);
@@ -46,19 +51,25 @@ final class AudioStudio extends Dialog {
     name.setMaxLines(2);
     body.addView(name);
     player = new ExoPlayer.Builder(host).build();
-    PlayerControlView controls = new PlayerControlView(host);
+    player.setAudioAttributes(AudioAttributes.DEFAULT, true);
+    player.setHandleAudioBecomingNoisy(true);
+    controls = new PlayerControlView(host);
     controls.setShowTimeoutMs(0);
     controls.setPlayer(player);
     body.addView(controls);
-    from = seconds(body, "התחלה בשניות", "0");
-    to = seconds(body, "סיום בשניות", "");
+    LinearLayout trim = card(body, "חיתוך");
+    from = seconds(trim, "התחלה בשניות", "0");
+    startSlider = boundary(trim, from, "התחלת הקטע");
+    to = seconds(trim, "סיום בשניות", "");
+    endSlider = boundary(trim, to, "סוף הקטע");
+    LinearLayout sound = card(body, "עוצמה ומהירות");
     TextView volume = host.label("עוצמה · 100%", 14, -1, true);
-    body.addView(volume);
+    sound.addView(volume);
     SeekBar level = new SeekBar(host);
     level.setMax(100);
     level.setProgress(100);
     StudioUI.slider(level);
-    body.addView(level, new LinearLayout.LayoutParams(-1, host.dp(48)));
+    sound.addView(level, new LinearLayout.LayoutParams(-1, host.dp(48)));
     level.setOnSeekBarChangeListener(
         new SeekBar.OnSeekBarChangeListener() {
           public void onProgressChanged(SeekBar bar, int value, boolean user) {
@@ -89,11 +100,11 @@ final class AudioStudio extends Dialog {
 
           public void onNothingSelected(AdapterView<?> view) {}
         });
-    body.addView(rate, new LinearLayout.LayoutParams(-1, host.dp(48)));
+    sound.addView(rate, new LinearLayout.LayoutParams(-1, host.dp(48)));
     CheckBox fading = new CheckBox(getContext());
     fading.setText("כניסה ויציאה הדרגתיות ביצוא");
     fading.setOnCheckedChangeListener((button, enabled) -> fades = enabled);
-    body.addView(fading);
+    sound.addView(fading);
     preview = StudioUI.control(host, "נגן את הקטע שנבחר", this::playSelection, false);
     save = StudioUI.control(host, "יצוא עותק M4A", this::chooseName, true);
     preview.setEnabled(false);
@@ -111,7 +122,9 @@ final class AudioStudio extends Dialog {
                 && playbackState == Player.STATE_READY
                 && player.getDuration() > 0) {
               duration = player.getDuration();
-              to.setText(String.format(Locale.ROOT, "%.3f", duration / 1000d));
+              to.setText(secondsLabel(duration));
+              startSlider.setEnabled(player.isCurrentMediaItemSeekable());
+              endSlider.setEnabled(player.isCurrentMediaItemSeekable());
               preview.setEnabled(true);
               save.setEnabled(true);
             }
@@ -124,9 +137,81 @@ final class AudioStudio extends Dialog {
             errorText.setText("פורמט השמע או הקידוד אינם נתמכים במכשיר הזה.");
           }
         });
-    player.setMediaItem(MediaItem.fromUri(media.uri));
+    player.setMediaItem(MediaItem.fromUri(media.uri), initialPosition);
     player.prepare();
     setContentView(scroll);
+  }
+
+  private void returnToPlayer() {
+    dismiss();
+    if (!host.destroyed && !host.isFinishing()) host.openAudioPlayer(media, initialPosition);
+  }
+
+  @Override
+  public void onBackPressed() {
+    returnToPlayer();
+  }
+
+  private LinearLayout card(LinearLayout parent, String title) {
+    LinearLayout content = host.column();
+    content.setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10));
+    StudioUI.panel(host, content);
+    content.addView(host.label(title, 16, -1, true));
+    LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-1, -2);
+    slot.topMargin = host.dp(10);
+    parent.addView(content, slot);
+    return content;
+  }
+
+  private String secondsLabel(long ms) {
+    return String.format(Locale.ROOT, "%.3f", ms / 1000d);
+  }
+
+  private SeekBar boundary(LinearLayout parent, EditText field, String description) {
+    SeekBar slider = new SeekBar(getContext());
+    slider.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_LTR);
+    slider.setMax(1000);
+    slider.setProgress(field == from ? 0 : 1000);
+    slider.setEnabled(false);
+    slider.setContentDescription(description);
+    StudioUI.slider(slider);
+    slider.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          public void onProgressChanged(SeekBar bar, int value, boolean user) {
+            if (!user || duration <= 0) return;
+            if (field == from && endSlider != null)
+              value = Math.min(value, endSlider.getProgress() - 1);
+            if (field == to && startSlider != null)
+              value = Math.max(value, startSlider.getProgress() + 1);
+            updatingBounds = true;
+            bar.setProgress(value);
+            field.setText(secondsLabel(duration * value / 1000));
+            updatingBounds = false;
+          }
+
+          public void onStartTrackingTouch(SeekBar bar) {}
+
+          public void onStopTrackingTouch(SeekBar bar) {}
+        });
+    field.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          public void onTextChanged(CharSequence s, int start, int before, int count) {
+            if (updatingBounds || duration <= 0) return;
+            try {
+              double seconds = Double.parseDouble(s.toString().trim().replace(',', '.'));
+              if (Double.isFinite(seconds))
+                slider.setProgress(
+                    (int) Math.max(0, Math.min(1000, seconds * 1_000_000 / duration)));
+            } catch (NumberFormatException ignored) {
+            }
+          }
+
+          public void afterTextChanged(android.text.Editable e) {}
+        });
+    parent.addView(slider, new LinearLayout.LayoutParams(-1, host.dp(48)));
+    return slider;
   }
 
   private EditText seconds(LinearLayout body, String caption, String value) {
@@ -264,6 +349,7 @@ final class AudioStudio extends Dialog {
   @Override
   public void dismiss() {
     if (player != null) {
+      if (controls != null) controls.setPlayer(null);
       player.release();
       player = null;
     }
