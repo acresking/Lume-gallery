@@ -33,9 +33,8 @@ final class PrivacyDialogBuilder extends AlertDialog.Builder {
     int bg = light ? 0xfffcfaff : 0xff1c1925,
         ink = light ? 0xff211b31 : 0xfff2edff,
         accent = light ? 0xff7150c2 : 0xffc9b1ff;
-    GradientDrawable background = new GradientDrawable();
-    background.setColor(bg);
-    background.setCornerRadius(dp(30));
+    GradientDrawable background = GlassStyle.surface(dp(30),
+        (bg & 0x00ffffff) | 0xf4000000, false);
     dialog.getWindow().setBackgroundDrawable(background);
     boolean motion =
         context.getSharedPreferences("luma", 0).getBoolean("motion", true)
