@@ -724,8 +724,12 @@ public class MainActivity extends Activity {
   }
 
   Uri createOutput(boolean video, String mime, String ext) throws Exception {
+    return createNamedOutput(video, mime, "Lume_" + System.currentTimeMillis() + "." + ext);
+  }
+
+  Uri createNamedOutput(boolean video, String mime, String displayName) throws Exception {
     ContentValues v = new ContentValues();
-    v.put("_display_name", "Lume_" + System.currentTimeMillis() + "." + ext);
+    v.put("_display_name", displayName);
     v.put("mime_type", mime);
     v.put("relative_path", video ? "Movies/Lume" : "Pictures/Lume");
     v.put("is_pending", 1);

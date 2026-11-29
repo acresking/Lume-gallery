@@ -183,6 +183,7 @@ final class PhotoStudio extends Dialog {
                   if (!isShowing()) return;
                   originalPreview = image;
                   loading = false;
+                  if (mode.equals("filters")) showPanel();
                   refresh();
                 });
           } catch (Exception e) {
@@ -298,24 +299,75 @@ final class PhotoStudio extends Dialog {
     }
   }
 
+  private void filterPreviews() {
+    String[] names = {"מקורי", "חי", "שחור־לבן", "חם", "קר", "דהוי", "ספיה", "קולנועי", "וינטג׳"};
+    HorizontalScrollView scroll = new HorizontalScrollView(a);
+    scroll.setHorizontalScrollBarEnabled(false);
+    scroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+    LinearLayout tiles = a.row();
+    scroll.addView(tiles);
+    View active = null;
+    Bitmap sample = edit.base == null ? originalPreview : edit.base;
+    PhotoRecipe colors = edit.copy();
+    for (int i = 0; i < names.length; i++) {
+      final int index = i;
+      boolean selected = edit.filter == i;
+      LinearLayout tile = a.column();
+      tile.setGravity(Gravity.CENTER);
+      tile.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(6));
+      tile.setBackground(a.rounded(selected ? 0xff493760 : StudioUI.SURFACE, 14));
+      tile.setSelected(selected);
+      tile.setFocusable(true);
+      tile.setContentDescription(names[i]);
+      ImageView cover = new ImageView(a);
+      cover.setBackground(a.rounded(0xff272230, 10));
+      cover.setClipToOutline(true);
+      cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      cover.setImageBitmap(sample);
+      colors.filter = i;
+      cover.setColorFilter(new ColorMatrixColorFilter(colors.colors()));
+      tile.addView(cover, new LinearLayout.LayoutParams(-1, a.dp(64)));
+      TextView name = a.label(names[i], 12, selected ? StudioUI.ACCENT : Color.WHITE, selected);
+      name.setGravity(Gravity.CENTER);
+      name.setMinHeight(a.dp(24));
+      tile.addView(name, new LinearLayout.LayoutParams(-1, -2));
+      tile.setOnClickListener(v -> change(() -> edit.filter = index));
+      a.pressAnimation(tile);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(82), -2);
+      lp.setMarginEnd(a.dp(6));
+      tiles.addView(tile, lp);
+      if (selected) active = tile;
+    }
+    panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+    if (active != null) {
+      View tile = active;
+      scroll.post(
+          () -> {
+            int desired = tile.getLeft() + tile.getWidth() / 2 - scroll.getWidth() / 2;
+            scroll.scrollTo(Math.max(0, desired), 0);
+          });
+    }
+  }
+
   void showPanel() {
     if (panel == null) return;
     panel.removeAllViews();
     tabs.removeAllViews();
     for (String[] t :
         new String[][] {
-          {"adjust", "צבע"},
-          {"light", "אור"},
-          {"crop", "חיתוך"},
-          {"filters", "מסננים"},
-          {"detail", "פרטים"},
-          {"draw", "ציור וטקסט"},
-          {"ai", "Lume AI"},
-          {"export", "יצוא"}
+          {"adjust", "צבע", "settings"},
+          {"light", "אור", "light"},
+          {"crop", "חיתוך", "crop"},
+          {"filters", "מסננים", "wallpaper"},
+          {"detail", "פרטים", "info"},
+          {"draw", "ציור וטקסט", "edit"},
+          {"ai", "Lume AI", "clean"},
+          {"export", "יצוא", "share"}
         })
       tabs.addView(
           StudioUI.tab(
               a,
+              t[2],
               t[1],
               mode.equals(t[0]),
               () -> {
@@ -417,12 +469,7 @@ final class PhotoStudio extends Dialog {
         panel.addView(text("יישור עשוי להשאיר שוליים שקופים; אפשר להסירם בחיתוך חופשי.", 11));
         break;
       case "filters":
-        choices(
-            new String[] {
-              "מקורי", "חי", "שחור־לבן", "חם", "קר", "דהוי", "ספיה", "קולנועי", "וינטג׳"
-            },
-            edit.filter,
-            n -> edit.filter = n);
+        filterPreviews();
         break;
       case "detail":
         slider(
@@ -650,7 +697,18 @@ final class PhotoStudio extends Dialog {
 
   void save() {
     if (loading || aiRunning) return;
+    MediaFileActions.export(
+        a,
+        media,
+        MediaFileActions.PHOTO_FORMATS,
+        new String[] {"jpg", "png", "webp"},
+        edit.format,
+        this::saveNamed);
+  }
+
+  private void saveNamed(String name, int format) {
     PhotoRecipe snapshot = edit.copy();
+    snapshot.format = format;
     dismiss();
     a.status.setText("שומר עותק ערוך…");
     a.work(
@@ -665,7 +723,8 @@ final class PhotoStudio extends Dialog {
               new Canvas(result).drawColor(Color.WHITE, PorterDuff.Mode.DST_OVER);
             }
             String ext = snapshot.format == 0 ? "jpg" : snapshot.format == 1 ? "png" : "webp";
-            Uri out = a.createOutput(false, "image/" + (snapshot.format == 0 ? "jpeg" : ext), ext);
+            Uri out =
+                a.createNamedOutput(false, "image/" + (snapshot.format == 0 ? "jpeg" : ext), name);
             try (OutputStream stream = a.getContentResolver().openOutputStream(out)) {
               if (stream == null
                   || !result.compress(
@@ -680,7 +739,12 @@ final class PhotoStudio extends Dialog {
               a.getContentResolver().delete(out, null, null);
               throw e;
             }
-            EditorFiles.publish(a, out);
+            try {
+              EditorFiles.publish(a, out);
+            } catch (Exception e) {
+              a.getContentResolver().delete(out, null, null);
+              throw e;
+            }
             a.runOnUiThread(
                 () -> {
                   a.load();

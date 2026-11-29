@@ -24,7 +24,7 @@ jobs:
       - name: Verify privacy transform and app
         run: |
           ./gradlew -p buildSrc test --no-daemon
-          ./gradlew assembleDebug lintDebug testDebugUnitTest --no-daemon
+          ./gradlew assembleRelease assembleDebug lintDebug testDebugUnitTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -39,4 +39,9 @@ jobs:
           name: LumeGallery-development-debug
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
-
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LumeGallery-unsigned-release
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7

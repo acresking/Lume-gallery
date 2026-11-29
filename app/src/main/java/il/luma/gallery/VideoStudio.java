@@ -21,7 +21,8 @@ final class VideoStudio extends Dialog {
   VideoRecipe edit = new VideoRecipe();
   final EditorHistory<VideoRecipe> history = new EditorHistory<>(20);
   VideoPreview preview;
-  LinearLayout panel, tabs;
+  LinearLayout panel, tabs, filmstrip;
+  private volatile boolean closed;
   SeekBar from, to;
   TextView time, note;
   Button playButton, saveButton;
@@ -137,6 +138,13 @@ final class VideoStudio extends Dialog {
     playback.addView(
         button("פריים לתמונה", () -> frame(false)), new LinearLayout.LayoutParams(0, -2, 1));
     root.addView(playback);
+    filmstrip = a.row();
+    filmstrip.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+    filmstrip.setBackground(a.rounded(0xff211d2a, 12));
+    filmstrip.setClipToOutline(true);
+    LinearLayout.LayoutParams filmPosition = new LinearLayout.LayoutParams(-1, a.dp(44));
+    filmPosition.setMargins(a.dp(12), 0, a.dp(12), a.dp(4));
+    root.addView(filmstrip, filmPosition);
     panel = a.column();
     panel.setPadding(a.dp(18), a.dp(14), a.dp(18), a.dp(14));
     StudioUI.panel(a, panel);
@@ -176,6 +184,7 @@ final class VideoStudio extends Dialog {
                   edit.end = edit.end == old ? duration : Math.min(duration, edit.end);
                   if (edit.end <= edit.start) edit.end = duration;
                   ready = true;
+                  buildFilmstrip(info.duration);
                   showPanel();
                   refresh();
                 });
@@ -290,25 +299,73 @@ final class VideoStudio extends Dialog {
     }
   }
 
+  private void buildFilmstrip(long duration) {
+    final int count = 6;
+    ImageView[] slots = new ImageView[count];
+    for (int i = 0; i < count; i++) {
+      long position = Math.min(duration - 1, (2 * i + 1) * duration / (2L * count));
+      ImageView image = new ImageView(a);
+      image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      image.setImageDrawable(new GalleryIcons("video", StudioUI.ACCENT));
+      image.setContentDescription("קפיצה ל־" + stamp(position));
+      image.setOnClickListener(
+          v -> {
+            preview.pause();
+            preview.seekTo(
+                (int)
+                    Math.min(
+                        Integer.MAX_VALUE, Math.max(edit.start, Math.min(edit.end, position))));
+            updateTimes();
+          });
+      slots[i] = image;
+      LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
+      cell.rightMargin = a.dp(1);
+      filmstrip.addView(image, cell);
+    }
+    a.thumbs.execute(
+        () -> {
+          try (MediaMetadataRetriever reader = new MediaMetadataRetriever()) {
+            reader.setDataSource(a, media.uri);
+            for (int i = 0; i < count && !closed; i++) {
+              long position = (2 * i + 1) * duration / (2L * count);
+              Bitmap frame =
+                  reader.getScaledFrameAtTime(
+                      position * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 180, 112);
+              if (frame == null) continue;
+              ImageView slot = slots[i];
+              a.runOnUiThread(
+                  () -> {
+                    if (isShowing() && !closed) slot.setImageBitmap(frame);
+                    else frame.recycle();
+                  });
+            }
+          } catch (Exception ignored) {
+            // The timeline remains seekable when the provider cannot supply thumbnails.
+          }
+        });
+  }
+
   void showPanel() {
     if (panel == null) return;
+    filmstrip.setVisibility(ready && mode.equals("trim") ? View.VISIBLE : View.GONE);
     panel.removeAllViews();
     tabs.removeAllViews();
     for (String[] tab :
         new String[][] {
-          {"trim", "חיתוך זמן"},
-          {"crop", "מסגור"},
-          {"color", "צבע"},
-          {"speed", "מהירות"},
-          {"sound", "שמע"},
-          {"text", "טקסט"},
-          {"sequence", "חיבור"},
-          {"ai", "AI ופריימים"},
-          {"export", "יצוא"}
+          {"trim", "חיתוך זמן", "clock"},
+          {"crop", "מסגור", "crop"},
+          {"color", "צבע", "settings"},
+          {"speed", "מהירות", "play"},
+          {"sound", "שמע", "sound"},
+          {"text", "טקסט", "edit"},
+          {"sequence", "חיבור", "albums"},
+          {"ai", "AI ופריימים", "clean"},
+          {"export", "יצוא", "share"}
         })
       tabs.addView(
           StudioUI.tab(
               a,
+              tab[2],
               tab[1],
               mode.equals(tab[0]),
               () -> {
@@ -763,6 +820,16 @@ final class VideoStudio extends Dialog {
 
   void export(boolean audioOnly) {
     if (!ready || aiRunning) return;
+    MediaFileActions.export(
+        a,
+        media,
+        MediaFileActions.VIDEO_FORMATS,
+        new String[] {"mp4", "m4a"},
+        audioOnly ? 1 : 0,
+        (name, format) -> exportNamed(format == 1, name));
+  }
+
+  private void exportNamed(boolean audioOnly, String name) {
     if (a.transformer != null) {
       a.message("יצוא פעיל", "המתן לסיום היצוא הנוכחי או בטל אותו בהגדרות");
       return;
@@ -796,11 +863,8 @@ final class VideoStudio extends Dialog {
                       a.work(
                           () -> {
                             try {
-                              EditorFiles.saveFile(
-                                  a,
-                                  file,
-                                  audioOnly ? "audio/mp4" : "video/mp4",
-                                  audioOnly ? "m4a" : "mp4");
+                              EditorFiles.saveNamedFile(
+                                  a, file, audioOnly ? "audio/mp4" : "video/mp4", name);
                             } finally {
                               file.delete();
                             }
@@ -865,6 +929,7 @@ final class VideoStudio extends Dialog {
 
   @Override
   public void dismiss() {
+    closed = true;
     handler.removeCallbacksAndMessages(null);
     if (preview != null) preview.stopPlayback();
     if (aiRunning) a.ai.cancel.set(true);

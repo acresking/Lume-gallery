@@ -31,16 +31,25 @@ final class StudioUI {
     return v;
   }
 
-  static TextView tab(ModernActivity a, String value, boolean selected, Runnable action) {
+  static TextView tab(
+      ModernActivity a, String glyph, String value, boolean selected, Runnable action) {
     TextView t = a.label(value, 14, selected ? 0xff241536 : 0xffd1c9de, selected);
     t.setGravity(Gravity.CENTER);
-    t.setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10));
+    t.setTextSize(12);
+    t.setSingleLine(true);
+    GalleryIcons image = new GalleryIcons(glyph, selected ? 0xff241536 : ACCENT);
+    image.setBounds(0, 0, a.dp(19), a.dp(19));
+    t.setCompoundDrawables(null, image, null, null);
+    t.setCompoundDrawablePadding(a.dp(4));
+    t.setPadding(a.dp(12), a.dp(5), a.dp(12), a.dp(5));
+    t.setMinWidth(a.dp(64));
     t.setMinHeight(a.dp(48));
     t.setSelected(selected);
     t.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(0x33ffffff), a.rounded(selected ? ACCENT : SURFACE, 16), null));
     t.setOnClickListener(v -> action.run());
+    a.pressAnimation(t);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
     lp.setMargins(a.dp(4), 0, a.dp(4), 0);
     t.setLayoutParams(lp);

@@ -111,8 +111,8 @@ final class SubjectStudio extends Dialog {
     note.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(12));
     tools.addView(note);
     LinearLayout brushes = host.row();
-    TextView erase = StudioUI.tab(host, "מחק", true, () -> {}),
-        restore = StudioUI.tab(host, "שחזר", false, () -> {});
+    TextView erase = StudioUI.tab(host, "trash", "מחק", true, () -> {}),
+        restore = StudioUI.tab(host, "redo", "שחזר", false, () -> {});
     erase.setOnClickListener(
         v -> {
           board.picking = false;
@@ -134,7 +134,7 @@ final class SubjectStudio extends Dialog {
     brushes.addView(erase);
     brushes.addView(restore);
     tools.addView(brushes);
-    TextView pick = StudioUI.tab(host, "בחר אדם מחדש", false, () -> {});
+    TextView pick = StudioUI.tab(host, "people", "בחר אדם מחדש", false, () -> {});
     pick.setOnClickListener(
         v -> {
           board.picking = true;
