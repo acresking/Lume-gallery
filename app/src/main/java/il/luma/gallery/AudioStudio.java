@@ -1,0 +1,272 @@
+package il.luma.gallery;
+
+import android.app.Dialog;
+import android.os.*;
+import android.text.InputType;
+import android.view.Gravity;
+import android.widget.*;
+import androidx.media3.common.*;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.transformer.*;
+import androidx.media3.ui.PlayerControlView;
+import java.io.File;
+import java.util.*;
+
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
+final class AudioStudio extends Dialog {
+  final ModernActivity host;
+  final MainActivity.Media media;
+  ExoPlayer player;
+  EditText from, to;
+  Button save, preview;
+  long duration = C.TIME_UNSET;
+  float gain = 1, speed = 1;
+  boolean fades;
+
+  AudioStudio(ModernActivity host, MainActivity.Media media) {
+    super(host, android.R.style.Theme_Material_NoActionBar);
+    this.host = host;
+    this.media = media;
+  }
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    ScrollView scroll = new ScrollView(host);
+    LinearLayout body = host.column();
+    body.setBackgroundColor(StudioUI.BACKGROUND);
+    body.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(16));
+    scroll.addView(body);
+    LinearLayout top = host.row();
+    top.addView(StudioUI.close(host, this::dismiss));
+    var title = host.label("עורך שמע", 23, -1, true);
+    top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+    body.addView(top);
+    TextView name = host.label(media.name, 14, StudioUI.ACCENT, false);
+    name.setMaxLines(2);
+    body.addView(name);
+    player = new ExoPlayer.Builder(host).build();
+    PlayerControlView controls = new PlayerControlView(host);
+    controls.setShowTimeoutMs(0);
+    controls.setPlayer(player);
+    body.addView(controls);
+    from = seconds(body, "התחלה בשניות", "0");
+    to = seconds(body, "סיום בשניות", "");
+    TextView volume = host.label("עוצמה · 100%", 14, -1, true);
+    body.addView(volume);
+    SeekBar level = new SeekBar(host);
+    level.setMax(100);
+    level.setProgress(100);
+    StudioUI.slider(level);
+    body.addView(level, new LinearLayout.LayoutParams(-1, host.dp(48)));
+    level.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          public void onProgressChanged(SeekBar bar, int value, boolean user) {
+            gain = value / 100f;
+            player.setVolume(gain);
+            volume.setText("עוצמה · " + value + "%");
+          }
+
+          public void onStartTrackingTouch(SeekBar bar) {}
+
+          public void onStopTrackingTouch(SeekBar bar) {}
+        });
+    Spinner rate = new Spinner(host);
+    rate.setContentDescription("מהירות ניגון ויצוא");
+    rate.setAdapter(
+        new ArrayAdapter<>(
+            getContext(),
+            android.R.layout.simple_spinner_dropdown_item,
+            new String[] {"×0.5", "×0.75", "×1", "×1.25", "×1.5", "×2"}));
+    rate.setSelection(2);
+    rate.setOnItemSelectedListener(
+        new android.widget.AdapterView.OnItemSelectedListener() {
+          public void onItemSelected(
+              AdapterView<?> view, android.view.View item, int index, long id) {
+            speed = new float[] {.5f, .75f, 1f, 1.25f, 1.5f, 2f}[index];
+            player.setPlaybackSpeed(speed);
+          }
+
+          public void onNothingSelected(AdapterView<?> view) {}
+        });
+    body.addView(rate, new LinearLayout.LayoutParams(-1, host.dp(48)));
+    CheckBox fading = new CheckBox(getContext());
+    fading.setText("כניסה ויציאה הדרגתיות ביצוא");
+    fading.setOnCheckedChangeListener((button, enabled) -> fades = enabled);
+    body.addView(fading);
+    preview = StudioUI.control(host, "נגן את הקטע שנבחר", this::playSelection, false);
+    save = StudioUI.control(host, "יצוא עותק M4A", this::chooseName, true);
+    preview.setEnabled(false);
+    save.setEnabled(false);
+    body.addView(preview);
+    body.addView(save);
+    var errorText = host.label("", 14, StudioUI.ACCENT, true);
+    errorText.setGravity(Gravity.CENTER);
+    body.addView(errorText);
+    player.addListener(
+        new Player.Listener() {
+          @Override
+          public void onPlaybackStateChanged(int playbackState) {
+            if (duration == C.TIME_UNSET
+                && playbackState == Player.STATE_READY
+                && player.getDuration() > 0) {
+              duration = player.getDuration();
+              to.setText(String.format(Locale.ROOT, "%.3f", duration / 1000d));
+              preview.setEnabled(true);
+              save.setEnabled(true);
+            }
+          }
+
+          @Override
+          public void onPlayerError(PlaybackException error) {
+            preview.setEnabled(false);
+            save.setEnabled(false);
+            errorText.setText("פורמט השמע או הקידוד אינם נתמכים במכשיר הזה.");
+          }
+        });
+    player.setMediaItem(MediaItem.fromUri(media.uri));
+    player.prepare();
+    setContentView(scroll);
+  }
+
+  private EditText seconds(LinearLayout body, String caption, String value) {
+    body.addView(host.label(caption, 13, -1, false));
+    EditText field = new EditText(getContext());
+    field.setTextColor(-1);
+    field.setSingleLine(true);
+    field.setText(value);
+    field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    body.addView(field);
+    return field;
+  }
+
+  private long[] range() {
+    try {
+      double start = Double.parseDouble(from.getText().toString().trim().replace(',', '.'));
+      double end = Double.parseDouble(to.getText().toString().trim().replace(',', '.'));
+      long first = Math.round(start * 1000), last = Math.round(end * 1000);
+      if (Double.isFinite(start)
+          && Double.isFinite(end)
+          && first >= 0
+          && last > first
+          && last <= duration) return new long[] {first, last};
+    } catch (NumberFormatException ignored) {
+    }
+    host.message("חיתוך שמע", "בחר זמני התחלה וסיום תקינים בתוך משך הקובץ.");
+    return null;
+  }
+
+  private MediaItem clip(long[] range) {
+    return new MediaItem.Builder()
+        .setUri(media.uri)
+        .setClippingConfiguration(
+            new MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(range[0])
+                .setEndPositionMs(range[1])
+                .build())
+        .build();
+  }
+
+  private void playSelection() {
+    long[] range = range();
+    if (range == null) return;
+    player.setMediaItem(clip(range));
+    player.prepare();
+    player.play();
+  }
+
+  private void chooseName() {
+    long[] range = range();
+    if (range == null) return;
+    MediaFileActions.export(
+        host,
+        media,
+        new String[] {"שמע AAC · .m4a"},
+        new String[] {"m4a"},
+        0,
+        (name, ignored) -> export(range, name));
+  }
+
+  private void export(long[] range, String name) {
+    if (host.transformer != null) {
+      host.message("יצוא פעיל", "כבר מתבצע יצוא אחר.");
+      return;
+    }
+    long length = range[1] - range[0];
+    long fade = fades ? Math.min(1000, length / 3) : 0;
+    ArrayList<androidx.media3.common.audio.AudioProcessor> effects = new ArrayList<>();
+    effects.add(new GainFadeProcessor(gain, fade, fade, length));
+    if (speed != 1) {
+      var sonic = new androidx.media3.common.audio.SonicAudioProcessor();
+      sonic.setSpeed(speed);
+      effects.add(sonic);
+    }
+    var input =
+        new EditedMediaItem.Builder(clip(range))
+            .setRemoveVideo(true)
+            .setEffects(new Effects(effects, Collections.emptyList()))
+            .build();
+    File output = new File(host.getCacheDir(), UUID.randomUUID() + ".m4a");
+    host.exportFile = output;
+    try {
+      host.transformer =
+          new Transformer.Builder(host)
+              .setAudioMimeType(MimeTypes.AUDIO_AAC)
+              .addListener(
+                  new Transformer.Listener() {
+                    @Override
+                    public void onCompleted(Composition c, ExportResult result) {
+                      host.transformer = null;
+                      host.work(
+                          () -> {
+                            try {
+                              EditorFiles.saveNamedFile(host, output, "audio/mp4", name);
+                              host.runOnUiThread(
+                                  () ->
+                                      Toast.makeText(
+                                              host, "עותק שמע נשמר ב־Music/Lume", Toast.LENGTH_LONG)
+                                          .show());
+                            } finally {
+                              output.delete();
+                            }
+                          });
+                    }
+
+                    @Override
+                    public void onError(Composition c, ExportResult result, ExportException error) {
+                      host.transformer = null;
+                      output.delete();
+                      host.message("יצוא שמע", "לא ניתן להמיר את הקידוד הזה במכשיר.");
+                    }
+                  })
+              .build();
+      host.transformer.start(input, output.getAbsolutePath());
+      dismiss();
+      Toast.makeText(host, "מייצא עותק שמע…", Toast.LENGTH_SHORT).show();
+    } catch (RuntimeException error) {
+      host.transformer = null;
+      output.delete();
+      host.message("יצוא שמע", "המרת הקובץ לא התחילה.");
+    }
+  }
+
+  @Override
+  public void show() {
+    AppPrivacy.apply(getWindow(), host);
+    super.show();
+    getWindow().setLayout(-1, -1);
+  }
+
+  void pause() {
+    if (player != null) player.pause();
+  }
+
+  @Override
+  public void dismiss() {
+    if (player != null) {
+      player.release();
+      player = null;
+    }
+    super.dismiss();
+  }
+}

@@ -31,4 +31,13 @@ public class MediaFileActionsTest {
         "image/avif", MediaFileActions.mime("still.AVIF", "application/octet-stream", null));
     assertNull(MediaFileActions.mime("notes.pdf", "application/pdf", null));
   }
+
+  @Test
+  public void externalAudioTypesResolveWithoutGalleryScan() {
+    assertEquals(
+        "audio/flac", MediaFileActions.mime("song.FLAC", "application/octet-stream", null));
+    assertEquals(
+        "audio/opus", MediaFileActions.mime("voice.OPUS", "application/octet-stream", null));
+    assertEquals("audio/mpeg", MediaFileActions.mime("song", null, "audio/mpeg"));
+  }
 }
