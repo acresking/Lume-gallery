@@ -44,15 +44,18 @@ final class EditorFiles {
   }
 
   static Uri saveFile(Context c, File input, String mime, String extension) throws Exception {
+    return saveNamedFile(c, input, mime, "Lume-" + System.currentTimeMillis() + "." + extension);
+  }
+
+  static Uri saveNamedFile(Context c, File input, String mime, String displayName)
+      throws Exception {
     boolean audio = mime.startsWith("audio/");
     Uri collection =
         audio
             ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
     ContentValues v = new ContentValues();
-    v.put(
-        MediaStore.MediaColumns.DISPLAY_NAME,
-        "Lume-" + System.currentTimeMillis() + "." + extension);
+    v.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
     v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
     v.put(MediaStore.MediaColumns.RELATIVE_PATH, audio ? "Music/Lume" : "Movies/Lume");
     v.put(MediaStore.MediaColumns.IS_PENDING, 1);

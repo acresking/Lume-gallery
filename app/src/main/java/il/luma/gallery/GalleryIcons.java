@@ -77,6 +77,12 @@ final class GalleryIcons extends Drawable {
         "folder",
         "M3,6 Q3,4 5,4 L10,4 L12,7 L19,7 Q21,7 21,9 L21,19 Q21,21 19,21 L5,21 Q3,21 3,19 Z");
     PATHS.put("play", "M9,5 L20,12 L9,19 Z");
+    PATHS.put(
+        "light",
+        "M12,3 L12,5 M12,19 L12,21 M3,12 L5,12 M19,12 L21,12 M6,6 L7,7 M17,17 L18,18 M6,18 L7,17"
+            + " M17,7 L18,6 M12,8 A4,4 0,1 0,12,16 A4,4 0,1 0,12,8");
+    PATHS.put("crop", "M7,3 L7,17 L21,17 M3,7 L17,7 L17,21");
+    PATHS.put("sound", "M3,9 L7,9 L12,5 L12,19 L7,15 L3,15 Z M16,8 Q21,12 16,16");
     PATHS.put("grid", "M4,4 L20,4 L20,20 L4,20 Z M12,4 L12,20 M4,12 L20,12");
     PATHS.put("sort", "M4,6 L20,6 M7,12 L17,12 M10,18 L14,18");
     PATHS.put("wallpaper", "M5,3 L19,3 L19,21 L5,21 Z M5,17 L10,11 L14,15 L16,13 L19,16");

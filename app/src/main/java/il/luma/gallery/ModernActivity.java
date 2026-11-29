@@ -51,6 +51,8 @@ public final class ModernActivity extends MainActivity {
   private boolean floatingChrome;
   private LinearLayout dock;
   private int systemBottom;
+  private Uri pendingRenameUri;
+  private String pendingRenameName;
   private static final int HEADER_HEIGHT = 64;
   private static final int DOCK_HEIGHT = 62;
   private static final int DOCK_INSET = 10;
@@ -124,6 +126,10 @@ public final class ModernActivity extends MainActivity {
       if (position != null) timelinePositions.put(screenKey(), position);
       pagePositions.put(screenKey(), state.getInt("lume.page", 0));
     }
+    if (state != null) {
+      pendingRenameUri = state.getParcelable("lume.renameUri");
+      pendingRenameName = state.getString("lume.renameName");
+    }
     super.onCreate(state);
     if (android.os.Build.VERSION.SDK_INT >= 31)
       getSplashScreen()
@@ -149,6 +155,8 @@ public final class ModernActivity extends MainActivity {
     ai.worker.execute(() -> PrivateData.migrateCovers(this));
     AutoOrganizeJob.schedule(this);
     render();
+    if (Intent.ACTION_VIEW.equals(getIntent().getAction()))
+      root.post(() -> openMediaFile(getIntent().getData(), getIntent().getType()));
   }
 
   @Override
@@ -522,6 +530,8 @@ public final class ModernActivity extends MainActivity {
   @Override
   protected void onSaveInstanceState(Bundle out) {
     rememberPosition();
+    out.putParcelable("lume.renameUri", pendingRenameUri);
+    out.putString("lume.renameName", pendingRenameName);
     if (recycle != null) recycle.save(out);
     out.putString("lume.tab", tab);
     out.putString("lume.album", album);
@@ -2969,9 +2979,85 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   void videoEditor(Media media) {
+    openVideoWork(media, "trim");
+  }
+
+  void openVideoWork(Media media, String mode) {
     if (videoStudio != null) videoStudio.dismiss();
     videoStudio = new VideoStudio(this, media);
+    videoStudio.mode = mode;
     videoStudio.show();
+  }
+
+  private void pickMediaFile() {
+    startActivityForResult(
+        new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .setType("*/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+        MediaFileActions.PICK);
+  }
+
+  private void openMediaFile(Uri uri, String mime) {
+    io.execute(
+        () -> {
+          try {
+            Media file = MediaFileActions.read(this, uri, mime);
+            runOnUiThread(
+                () -> {
+                  if (!destroyed && !isFinishing())
+                    new Viewer(file, Collections.singletonList(file)).show();
+                });
+          } catch (Exception e) {
+            runOnUiThread(() -> message("פתיחת קובץ", e.getMessage()));
+          }
+        });
+  }
+
+  void renameMedia(Media item, String next, boolean requestPermission) {
+    renameUri(item.uri, next, requestPermission, item);
+  }
+
+  private void renameUri(Uri uri, String next, boolean requestPermission, Media item) {
+    io.execute(
+        () -> {
+          try {
+            MediaFileActions.rename(this, uri, next);
+            runOnUiThread(
+                () -> {
+                  if (destroyed) return;
+                  if (item != null) item.name = next;
+                  load();
+                  Toast.makeText(this, "שם הקובץ עודכן", Toast.LENGTH_SHORT).show();
+                });
+          } catch (SecurityException denied) {
+            runOnUiThread(
+                () -> {
+                  if (destroyed || isFinishing()) return;
+                  if (requestPermission
+                      && "media".equals(uri.getAuthority())
+                      && pendingRenameUri == null) {
+                    try {
+                      List<Uri> targets =
+                          MediaRecycle.validated(Collections.singletonList(uri.toString()));
+                      var consent = MediaStore.createWriteRequest(getContentResolver(), targets);
+                      pendingRenameUri = uri;
+                      pendingRenameName = next;
+                      startIntentSenderForResult(
+                          consent.getIntentSender(), MediaFileActions.WRITE, null, 0, 0, 0);
+                      return;
+                    } catch (Exception e) {
+                      pendingRenameUri = null;
+                      pendingRenameName = null;
+                    }
+                  }
+                  message("שינוי שם", "ספק הקובץ לא נתן הרשאת שינוי. אפשר לייצא עותק עם שם חדש.");
+                });
+          } catch (Exception e) {
+            runOnUiThread(() -> message("שינוי שם", e.getMessage()));
+          }
+        });
   }
 
   @Override
@@ -3009,7 +3095,9 @@ public final class ModernActivity extends MainActivity {
     LinearLayout top, tools, film;
     HorizontalScrollView strip;
     TextView gestureHint;
-    VideoView activeVideo;
+    androidx.media3.exoplayer.ExoPlayer activeVideo;
+    androidx.media3.ui.PlayerView videoControls;
+    VideoView platformVideo;
     boolean controls = true;
     final Handler slideshowHandler = new Handler(Looper.getMainLooper());
     boolean slideshow = false;
@@ -3074,15 +3162,13 @@ public final class ModernActivity extends MainActivity {
                     if (isShowing() && pages.get(current) == m) details(m);
                   };
               if (!m.video()) {
-                ZoomPhotoView image = new ZoomPhotoView(ModernActivity.this);
-                swipe.allowed = () -> prefs.getBoolean("swipeDetails", true) && !image.isZoomed();
-                image.setContentDescription(m.name + " · הקש להצגת פקדים או הסתרתם");
-                image.setOnClickListener(v -> toggleControls());
-                image.subjectHeld =
-                    (x, y) ->
-                        SubjectStudio.begin(ModernActivity.this, m, x, y, Viewer.this::isShowing);
-                image.setContentDescription(m.name + " · לחיצה ארוכה על אדם להפרדה ושיתוף");
-                frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+                if (m.mime.equals("image/gif")
+                    || m.mime.equals("image/webp")
+                    || m.mime.equals("image/apng")) {
+                  showAnimated(frame, m);
+                  return;
+                }
+                ZoomPhotoView image = photoSurface(frame, m);
                 thumbs.execute(
                     () -> {
                       try {
@@ -3091,7 +3177,8 @@ public final class ModernActivity extends MainActivity {
                             () -> {
                               if (isShowing()) image.setBitmap(bitmap);
                             });
-                      } catch (Exception ignored) {
+                      } catch (Exception e) {
+                        runOnUiThread(() -> unavailable(frame, "התמונה אינה קריאה במכשיר הזה"));
                       }
                     });
               } else {
@@ -3107,23 +3194,7 @@ public final class ModernActivity extends MainActivity {
                     new FrameLayout.LayoutParams(dp(78), dp(78), Gravity.CENTER);
                 frame.addView(play, lp);
                 play.setContentDescription("נגן סרטון");
-                play.setOnClickListener(
-                    v -> {
-                      if (activeVideo != null) activeVideo.stopPlayback();
-                      VideoView video = new VideoView(ModernActivity.this);
-                      activeVideo = video;
-                      frame.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-                      MediaController controller = new MediaController(ModernActivity.this);
-                      controller.setAnchorView(video);
-                      video.setMediaController(controller);
-                      video.setVideoURI(m.uri);
-                      video.setOnPreparedListener(mp -> video.start());
-                      video.setOnErrorListener(
-                          (mp, w, e) -> {
-                            message("ניגון", "לא ניתן לנגן את הסרטון בקידוד הזה");
-                            return true;
-                          });
-                    });
+                play.setOnClickListener(v -> playVideo(frame, m));
               }
             }
 
@@ -3162,10 +3233,7 @@ public final class ModernActivity extends MainActivity {
             @Override
             public void onPageSelected(int p) {
               if (current == p && top.getChildCount() > 0) return;
-              if (activeVideo != null) {
-                activeVideo.stopPlayback();
-                activeVideo = null;
-              }
+              releaseVideo();
               current = p;
               refresh();
             }
@@ -3175,6 +3243,148 @@ public final class ModernActivity extends MainActivity {
       getWindow().setStatusBarColor(Color.BLACK);
       getWindow().setNavigationBarColor(Color.BLACK);
       getWindow().getDecorView().setSystemUiVisibility(0);
+    }
+
+    private void unavailable(FrameLayout frame, String text) {
+      if (!isShowing() || !frame.isAttachedToWindow()) return;
+      TextView error = label(text, 15, Color.WHITE, true);
+      error.setGravity(Gravity.CENTER);
+      error.setPadding(dp(16), dp(12), dp(16), dp(12));
+      error.setBackground(rounded(0xdd201a2e, 18));
+      frame.addView(error, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+    }
+
+    private ZoomPhotoView photoSurface(FrameLayout frame, Media item) {
+      ZoomPhotoView image = new ZoomPhotoView(ModernActivity.this);
+      ((DetailSwipeFrame) frame).allowed =
+          () -> prefs.getBoolean("swipeDetails", true) && !image.isZoomed();
+      image.setContentDescription(item.name + " · לחיצה ארוכה להפרדת אדם");
+      image.setOnClickListener(v -> toggleControls());
+      image.subjectHeld =
+          (x, y) -> SubjectStudio.begin(ModernActivity.this, item, x, y, Viewer.this::isShowing);
+      frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+      return image;
+    }
+
+    private void showAnimated(FrameLayout frame, Media item) {
+      ImageView image = new ImageView(ModernActivity.this);
+      image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      image.setContentDescription(item.name);
+      image.setOnClickListener(v -> toggleControls());
+      frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+      thumbs.execute(
+          () -> {
+            try {
+              Drawable drawable =
+                  ImageDecoder.decodeDrawable(
+                      ImageDecoder.createSource(getContentResolver(), item.uri),
+                      (decoder, info, source) -> {
+                        int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                        float scale = Math.min(1f, 1600f / Math.max(w, h));
+                        decoder.setTargetSize(
+                            Math.max(1, (int) (w * scale)), Math.max(1, (int) (h * scale)));
+                      });
+              runOnUiThread(
+                  () -> {
+                    if (!isShowing() || image.getParent() != frame) return;
+                    if (drawable instanceof BitmapDrawable still) {
+                      frame.removeView(image);
+                      photoSurface(frame, item).setBitmap(still.getBitmap());
+                      return;
+                    }
+                    image.setImageDrawable(drawable);
+                    if (drawable instanceof AnimatedImageDrawable animation)
+                      image.addOnAttachStateChangeListener(
+                          new View.OnAttachStateChangeListener() {
+                            @Override
+                            public void onViewAttachedToWindow(View view) {
+                              animation.start();
+                            }
+
+                            @Override
+                            public void onViewDetachedFromWindow(View view) {
+                              animation.stop();
+                            }
+                          });
+                    if (image.isAttachedToWindow()
+                        && drawable instanceof AnimatedImageDrawable animation) animation.start();
+                  });
+            } catch (Exception e) {
+              runOnUiThread(
+                  () -> {
+                    if (image.getParent() == frame)
+                      unavailable(frame, "התמונה אינה קריאה במכשיר הזה");
+                  });
+            }
+          });
+    }
+
+    private void playVideo(FrameLayout frame, Media item) {
+      releaseVideo();
+      var player = new androidx.media3.exoplayer.ExoPlayer.Builder(ModernActivity.this).build();
+      var playerView = new androidx.media3.ui.PlayerView(ModernActivity.this);
+      activeVideo = player;
+      videoControls = playerView;
+      playerView.setPlayer(player);
+      frame.addView(playerView, new FrameLayout.LayoutParams(-1, -1));
+      player.addListener(
+          new androidx.media3.common.Player.Listener() {
+            @Override
+            public void onPlayerError(androidx.media3.common.PlaybackException error) {
+              if (activeVideo != player) return;
+              releaseVideo();
+              playPlatformVideo(frame, item);
+            }
+          });
+      player.setMediaItem(androidx.media3.common.MediaItem.fromUri(item.uri));
+      player.prepare();
+      player.play();
+    }
+
+    private void playPlatformVideo(FrameLayout frame, Media item) {
+      if (!isShowing() || !frame.isAttachedToWindow()) return;
+      VideoView video = new VideoView(ModernActivity.this);
+      platformVideo = video;
+      MediaController controls = new MediaController(ModernActivity.this);
+      controls.setAnchorView(video);
+      video.setMediaController(controls);
+      frame.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+      video.setOnErrorListener(
+          (player, what, extra) -> {
+            if (platformVideo == video) {
+              releaseVideo();
+              message("ניגון סרטון", "הקובץ או הקידוד אינם נתמכים במכשיר הזה.");
+            }
+            return true;
+          });
+      video.setOnPreparedListener(
+          player -> {
+            if (platformVideo == video && isShowing()) video.start();
+          });
+      video.setVideoURI(item.uri);
+    }
+
+    private void releaseVideo() {
+      if (platformVideo != null) {
+        VideoView video = platformVideo;
+        platformVideo = null;
+        video.stopPlayback();
+        if (video.getParent() instanceof ViewGroup parent) parent.removeView(video);
+      }
+      if (activeVideo == null) return;
+      var player = activeVideo;
+      activeVideo = null;
+      videoControls.setPlayer(null);
+      if (videoControls.getParent() instanceof ViewGroup parent) parent.removeView(videoControls);
+      videoControls = null;
+      player.release();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+      super.onWindowFocusChanged(focus);
+      if (!focus && activeVideo != null) activeVideo.pause();
+      if (!focus && platformVideo != null) platformVideo.pause();
     }
 
     @Override
@@ -3326,12 +3536,16 @@ public final class ModernActivity extends MainActivity {
       options.add(slideshow ? "עצור מצגת" : "הפעל מצגת");
       options.add("AI מקומי · תגיות, דמיון ורקע");
       if (!customAlbum.isEmpty()) options.add("הגדר כשער האלבום");
+      options.add("עריכת קובץ · שם והמרה");
       new PrivacyDialogBuilder(ModernActivity.this)
           .setTitle(m.name)
           .setItems(
               options.toArray(new String[0]),
               (d, n) -> {
-                if (n == 0)
+                if (n == options.size() - 1) {
+                  dismiss();
+                  MediaFileActions.edit(ModernActivity.this, m);
+                } else if (n == 0)
                   chooseAlbum(new ArrayList<>(Collections.singletonList(m.uri.toString())));
                 else if (n == 1) {
                   if (!archived.add(m.uri.toString())) archived.remove(m.uri.toString());
@@ -3392,7 +3606,7 @@ public final class ModernActivity extends MainActivity {
     public void dismiss() {
       slideshow = false;
       slideshowHandler.removeCallbacksAndMessages(null);
-      if (activeVideo != null) activeVideo.stopPlayback();
+      releaseVideo();
       super.dismiss();
       if (!destroyed) render();
     }
@@ -3528,7 +3742,8 @@ public final class ModernActivity extends MainActivity {
       "סל שחזור",
       "ניקוי אוטומטי",
       "התאמת התצוגה",
-      "כספת מוצפנת"
+      "כספת מוצפנת",
+      "פתח קובץ מהמכשיר"
     };
     new PrivacyDialogBuilder(this)
         .setTitle("כל כלי הגלריה")
@@ -3579,6 +3794,9 @@ public final class ModernActivity extends MainActivity {
                 case 14:
                   startActivity(new Intent(this, VaultActivity.class));
                   break;
+                case 15:
+                  pickMediaFile();
+                  break;
                 case 13:
                   settingsQuery = "";
                   tab = "settings";
@@ -3591,6 +3809,18 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
+    if (request == MediaFileActions.PICK) {
+      if (result == RESULT_OK && data != null) openMediaFile(data.getData(), data.getType());
+      return;
+    }
+    if (request == MediaFileActions.WRITE) {
+      Uri uri = pendingRenameUri;
+      String name = pendingRenameName;
+      pendingRenameUri = null;
+      pendingRenameName = null;
+      if (result == RESULT_OK && uri != null && name != null) renameUri(uri, name, false, null);
+      return;
+    }
     if (recycle != null && recycle.result(request, result)) return;
     if (request == 71) {
       java.util.function.Consumer<ArrayList<Uri>> callback = editorPicker;

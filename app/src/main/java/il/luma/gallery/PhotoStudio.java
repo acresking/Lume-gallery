@@ -304,18 +304,19 @@ final class PhotoStudio extends Dialog {
     tabs.removeAllViews();
     for (String[] t :
         new String[][] {
-          {"adjust", "צבע"},
-          {"light", "אור"},
-          {"crop", "חיתוך"},
-          {"filters", "מסננים"},
-          {"detail", "פרטים"},
-          {"draw", "ציור וטקסט"},
-          {"ai", "Lume AI"},
-          {"export", "יצוא"}
+          {"adjust", "צבע", "settings"},
+          {"light", "אור", "light"},
+          {"crop", "חיתוך", "crop"},
+          {"filters", "מסננים", "wallpaper"},
+          {"detail", "פרטים", "info"},
+          {"draw", "ציור וטקסט", "edit"},
+          {"ai", "Lume AI", "clean"},
+          {"export", "יצוא", "share"}
         })
       tabs.addView(
           StudioUI.tab(
               a,
+              t[2],
               t[1],
               mode.equals(t[0]),
               () -> {
@@ -650,7 +651,18 @@ final class PhotoStudio extends Dialog {
 
   void save() {
     if (loading || aiRunning) return;
+    MediaFileActions.export(
+        a,
+        media,
+        MediaFileActions.PHOTO_FORMATS,
+        new String[] {"jpg", "png", "webp"},
+        edit.format,
+        this::saveNamed);
+  }
+
+  private void saveNamed(String name, int format) {
     PhotoRecipe snapshot = edit.copy();
+    snapshot.format = format;
     dismiss();
     a.status.setText("שומר עותק ערוך…");
     a.work(
@@ -665,7 +677,8 @@ final class PhotoStudio extends Dialog {
               new Canvas(result).drawColor(Color.WHITE, PorterDuff.Mode.DST_OVER);
             }
             String ext = snapshot.format == 0 ? "jpg" : snapshot.format == 1 ? "png" : "webp";
-            Uri out = a.createOutput(false, "image/" + (snapshot.format == 0 ? "jpeg" : ext), ext);
+            Uri out =
+                a.createNamedOutput(false, "image/" + (snapshot.format == 0 ? "jpeg" : ext), name);
             try (OutputStream stream = a.getContentResolver().openOutputStream(out)) {
               if (stream == null
                   || !result.compress(
@@ -680,7 +693,12 @@ final class PhotoStudio extends Dialog {
               a.getContentResolver().delete(out, null, null);
               throw e;
             }
-            EditorFiles.publish(a, out);
+            try {
+              EditorFiles.publish(a, out);
+            } catch (Exception e) {
+              a.getContentResolver().delete(out, null, null);
+              throw e;
+            }
             a.runOnUiThread(
                 () -> {
                   a.load();
