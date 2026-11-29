@@ -63,7 +63,7 @@ final class AudioStudio extends Dialog {
         new SeekBar.OnSeekBarChangeListener() {
           public void onProgressChanged(SeekBar bar, int value, boolean user) {
             gain = value / 100f;
-            player.setVolume(gain);
+            if (player != null) player.setVolume(gain);
             volume.setText("עוצמה · " + value + "%");
           }
 
@@ -84,7 +84,7 @@ final class AudioStudio extends Dialog {
           public void onItemSelected(
               AdapterView<?> view, android.view.View item, int index, long id) {
             speed = new float[] {.5f, .75f, 1f, 1.25f, 1.5f, 2f}[index];
-            player.setPlaybackSpeed(speed);
+            if (player != null) player.setPlaybackSpeed(speed);
           }
 
           public void onNothingSelected(AdapterView<?> view) {}
