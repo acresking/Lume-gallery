@@ -38,7 +38,14 @@ public class NavigationLayoutTest {
           }
         }
         assertEquals(4, a.nav.getChildCount());
-        assertTrue(a.nav.getTop() >= a.body.getBottom());
+        if (tab.equals("albums")) {
+          assertTrue(a.nav.getTop() < a.body.getBottom());
+          var scroll = (android.widget.ScrollView) a.body.getChildAt(0);
+          assertTrue(scroll.getPaddingBottom() >= a.nav.getHeight());
+          assertTrue(scroll.getPaddingTop() >= header.getHeight());
+        } else {
+          assertTrue(a.nav.getTop() >= a.body.getBottom());
+        }
         assertTrue(a.nav.getBottom() <= 640);
       }
     }
