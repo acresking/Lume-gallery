@@ -37,6 +37,7 @@ public final class ModernActivity extends MainActivity {
   VideoStudio videoStudio;
   AudioStudio audioStudio;
   AudioPlayer audioPlayer;
+  SemanticGallery semanticGallery;
   StickerStudio stickers;
   private java.util.function.Consumer<ArrayList<Uri>> editorPicker;
   private String settingsQuery = "";
@@ -44,6 +45,7 @@ public final class ModernActivity extends MainActivity {
   private String lastRenderedTab = "", lastScreenKey = "";
   private final Map<String, Parcelable> timelinePositions = new HashMap<>();
   private final Map<String, Integer> pagePositions = new HashMap<>();
+  private final Map<String, Double> semanticScores = new HashMap<>();
   private final Map<String, Double> similarScores = new HashMap<>();
   private Set<String> archived;
   private final Set<String> duplicates = new HashSet<>();
@@ -147,6 +149,7 @@ public final class ModernActivity extends MainActivity {
     io.execute(() -> EditorFiles.clean(this));
     recycle = new RecycleController(this, state);
     stickers = new StickerStudio(this);
+    semanticGallery = new SemanticGallery(this);
     ai = new AiController(this);
     peoplePlaces = new PeoplePlaces(this);
     automaticPeople = new AutomaticPeople(this);
@@ -615,6 +618,8 @@ public final class ModernActivity extends MainActivity {
         return "ארכיון";
       case "duplicates":
         return "כפילויות זהות";
+      case "semantic":
+        return "תוצאות חיפוש חכם";
       case "similar":
         return "תמונות דומות";
       default:
@@ -849,6 +854,8 @@ public final class ModernActivity extends MainActivity {
           && ai != null
           && category.matches(m, ai.cached.get(key));
     }
+    if (collection.equals("semantic"))
+      return semanticScores.containsKey(key) && !archived.contains(key);
     if (collection.equals("similar")) return similarScores.containsKey(key);
     if (collection.equals("duplicates")) return duplicates.contains(key);
     boolean isArchived = archived.contains(key);
@@ -931,11 +938,15 @@ public final class ModernActivity extends MainActivity {
     }
     out.sort(
         (a, b) ->
-            collection.equals("similar")
+            collection.equals("semantic")
                 ? Double.compare(
-                    similarScores.getOrDefault(b.uri.toString(), 0d),
-                    similarScores.getOrDefault(a.uri.toString(), 0d))
-                : sortOld ? Long.compare(a.date, b.date) : Long.compare(b.date, a.date));
+                    semanticScores.getOrDefault(b.uri.toString(), 0d),
+                    semanticScores.getOrDefault(a.uri.toString(), 0d))
+                : collection.equals("similar")
+                    ? Double.compare(
+                        similarScores.getOrDefault(b.uri.toString(), 0d),
+                        similarScores.getOrDefault(a.uri.toString(), 0d))
+                    : sortOld ? Long.compare(a.date, b.date) : Long.compare(b.date, a.date));
     return out;
   }
 
@@ -1314,7 +1325,8 @@ public final class ModernActivity extends MainActivity {
       String h = dateHeading(m.date);
       dateGroups.computeIfAbsent(h, k -> new ArrayList<>()).add(m);
       if (!h.equals(last)) {
-        if (selecting || !grouping.equals("continuous")) timelineItems.add(h);
+        if (selecting || (!grouping.equals("continuous") && !collection.equals("semantic")))
+          timelineItems.add(h);
         last = h;
       }
       timelineItems.add(m);
@@ -2279,6 +2291,19 @@ public final class ModernActivity extends MainActivity {
     parent.addView(cell, cp);
   }
 
+  List<Media> semanticCandidates() {
+    ArrayList<Media> candidates = new ArrayList<>();
+    for (Media item : media) if (!archived.contains(item.uri.toString())) candidates.add(item);
+    return candidates;
+  }
+
+  void showSemanticResults(Map<String, Double> results) {
+    semanticScores.clear();
+    semanticScores.putAll(results);
+    viewMode = "photos";
+    openCollection("semantic");
+  }
+
   void searchDialog() {
     tab = "media";
     render();
@@ -2298,6 +2323,15 @@ public final class ModernActivity extends MainActivity {
     searchBox.addView(query, new LinearLayout.LayoutParams(0, dp(48), 1));
     searchBox.addView(
         iconButton(
+            "clean",
+            "חיפוש חכם לפי תוכן",
+            () -> {
+              ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                  .hideSoftInputFromWindow(query.getWindowToken(), 0);
+              if (semanticGallery != null) semanticGallery.show();
+            }));
+    searchBox.addView(
+        iconButton(
             "close",
             "סגירת חיפוש",
             () -> {
@@ -2308,6 +2342,11 @@ public final class ModernActivity extends MainActivity {
             }));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.setMargins(dp(22), 0, dp(22), dp(8));
+    if (floatingChrome && timeline != null) {
+      lp.topMargin = dp(HEADER_HEIGHT);
+      timeline.setPadding(
+          timeline.getPaddingLeft(), 0, timeline.getPaddingRight(), timeline.getPaddingBottom());
+    }
     body.addView(searchBox, 0, lp);
     query.addTextChangedListener(
         new TextWatcher() {
@@ -3764,7 +3803,8 @@ public final class ModernActivity extends MainActivity {
       "התאמת התצוגה",
       "כספת מוצפנת",
       "פתח קובץ מהמכשיר",
-      "סטודיו סטיקרים"
+      "סטודיו סטיקרים",
+      "חיפוש חכם לפי תוכן"
     };
     new PrivacyDialogBuilder(this)
         .setTitle("כל כלי הגלריה")
@@ -3821,6 +3861,9 @@ public final class ModernActivity extends MainActivity {
                 case 16:
                   stickers.showPack();
                   break;
+                case 17:
+                  semanticGallery.show();
+                  break;
                 case 13:
                   settingsQuery = "";
                   tab = "settings";
@@ -3833,6 +3876,11 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
+    if (request == SemanticGallery.PICK_MODEL) {
+      if (result == RESULT_OK && data != null && semanticGallery != null)
+        semanticGallery.importModel(data.getData());
+      return;
+    }
     if (request == StickerStudio.PICK) {
       if (result == RESULT_OK && data != null && data.getData() != null && stickers != null)
         stickers.openPhoto(data.getData(), false);
@@ -3919,6 +3967,7 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onStop() {
+    if (semanticGallery != null) semanticGallery.pause();
     if (audioPlayer != null) audioPlayer.pause();
     if (audioStudio != null) audioStudio.pause();
     if (recycle != null && recycle.bin != null) recycle.bin.pause();
@@ -3938,6 +3987,7 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onDestroy() {
+    if (semanticGallery != null) semanticGallery.pause();
     if (audioPlayer != null) audioPlayer.dismiss();
     if (audioStudio != null) audioStudio.dismiss();
     editorPicker = null;
