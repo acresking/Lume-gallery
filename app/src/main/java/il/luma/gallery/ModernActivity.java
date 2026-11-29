@@ -22,6 +22,8 @@ import org.json.*;
 public final class ModernActivity extends MainActivity {
   private final LinkedHashSet<String> selected = new LinkedHashSet<>();
   AiController ai;
+  RecycleController recycle;
+  private boolean galleryActive, hasStarted, mediaObserverRegistered;
   AppPrivacy privacy;
   CollageStudio collageStudio;
   PeoplePlaces peoplePlaces;
@@ -53,6 +55,22 @@ public final class ModernActivity extends MainActivity {
   private final Map<String, ArrayList<Media>> dateGroups = new LinkedHashMap<>();
   private final Handler ui = new Handler(Looper.getMainLooper());
   private Runnable pendingSearch;
+  private final Runnable refreshFromMedia =
+      () -> {
+        if (!galleryActive || destroyed || (recycle != null && recycle.busy)) return;
+        load();
+        if (recycle != null && recycle.bin != null && recycle.bin.isShowing()) recycle.bin.reload();
+      };
+  private final android.database.ContentObserver mediaObserver =
+      new android.database.ContentObserver(ui) {
+        @Override
+        public void onChange(boolean self, Uri uri) {
+          if (!galleryActive) return;
+          ui.removeCallbacks(refreshFromMedia);
+          ui.postDelayed(refreshFromMedia, 500);
+        }
+      };
+
   int muted;
   private ArrayList<Media> visible = new ArrayList<>();
 
@@ -112,6 +130,7 @@ public final class ModernActivity extends MainActivity {
                 splash.animate().alpha(0).setDuration(170).withEndAction(splash::remove).start();
               });
     io.execute(() -> EditorFiles.clean(this));
+    recycle = new RecycleController(this, state);
     ai = new AiController(this);
     peoplePlaces = new PeoplePlaces(this);
     automaticPeople = new AutomaticPeople(this);
@@ -438,6 +457,7 @@ public final class ModernActivity extends MainActivity {
   @Override
   protected void onSaveInstanceState(Bundle out) {
     rememberPosition();
+    if (recycle != null) recycle.save(out);
     out.putString("lume.tab", tab);
     out.putString("lume.album", album);
     out.putString("lume.collection", collection);
@@ -466,7 +486,11 @@ public final class ModernActivity extends MainActivity {
     nameLp.topMargin = dp(16);
     content.addView(name, nameLp);
     content.addView(
-        text("הגלריה שלך. האור שלך.\nגרסה " + installedVersion() + " · עיבוד מקומי ועריכה ששומרת את המקור.", 14));
+        text(
+            "הגלריה שלך. האור שלך.\nגרסה "
+                + installedVersion()
+                + " · עיבוד מקומי ועריכה ששומרת את המקור.",
+            14));
     action(
         content,
         "Lume AI · כלים חכמים",
@@ -1448,23 +1472,17 @@ public final class ModernActivity extends MainActivity {
 
   void trash(ArrayList<String> ids) {
     if (ids.isEmpty()) return;
-    if (ids.size() > 2000) {
-      message("בחירה גדולה", "אפשר להעביר עד 2000 פריטים בכל פעולה");
-      return;
-    }
-    ArrayList<Uri> uris = new ArrayList<>();
-    for (String id : ids) uris.add(Uri.parse(id));
-    try {
-      startIntentSenderForResult(
-          MediaStore.createTrashRequest(getContentResolver(), uris, true).getIntentSender(),
-          32,
-          null,
-          0,
-          0,
-          0);
-    } catch (Exception e) {
-      message("לא ניתן למחוק", e.getMessage());
-    }
+    recycle.request(MediaRecycle.Action.TRASH, ids);
+  }
+
+  @Override
+  void trashScreen() {
+    recycle.show();
+  }
+
+  void mediaOperationCompleted() {
+    selected.clear();
+    selecting = false;
   }
 
   @Override
@@ -2424,11 +2442,11 @@ public final class ModernActivity extends MainActivity {
     if (files != null) for (java.io.File f : files) used += f.length();
     action(
         c,
-        "סל Lume · " + android.text.format.Formatter.formatFileSize(this, used),
+        "סל המכשיר · גיבויי ניקוי: " + android.text.format.Formatter.formatFileSize(this, used),
         this::trashScreen);
     action(
         c,
-        "מגבלת סל · " + prefs.getInt("trashLimit", 2048) + "MB",
+        "מגבלת גיבויי הניקוי · " + prefs.getInt("trashLimit", 2048) + "MB",
         () ->
             new PrivacyDialogBuilder(this)
                 .setTitle("הניקוי ייעצר כשהסל מלא")
@@ -2491,9 +2509,9 @@ public final class ModernActivity extends MainActivity {
             message(
                 "הפרטיות שלך",
                 "אין העלאת מדיה או עיבוד בענן. נתוני הפנים והאלבומים מוצפנים בנוסף; אינדקס החיפוש"
-                    + " וסל השחזור נשמרים באחסון הפרטי של Android. נעילת האפליקציה מגינה על הממשק;"
-                    + " התמונות המקוריות נשארות בגלריית המכשיר. שיתוף המקור עשוי לכלול מיקום. אפשר"
-                    + " לאפס קבוצות ולכבות סידור אוטומטי."));
+                    + " וגיבויי הניקוי נשמרים באחסון הפרטי של Android. נעילת האפליקציה מגינה על"
+                    + " הממשק; התמונות המקוריות נשארות בגלריית המכשיר. שיתוף המקור עשוי לכלול"
+                    + " מיקום. אפשר לאפס קבוצות ולכבות סידור אוטומטי."));
     action(
         c,
         "קוד פתוח ותרומה לפרויקט",
@@ -2507,8 +2525,8 @@ public final class ModernActivity extends MainActivity {
             "Lume Gallery 15.0.0 · המדיה נשארת במכשיר\n"
                 + "האינטרנט משמש להורדת מודלים, לשמות מקומות ולמפות OpenStreetMap בתוך האפליקציה."
                 + " אין העלאת תמונות או מודעות.\n"
-                + "סל השחזור הפרטי יימחק בהסרת האפליקציה. יכולות AI הן הערכה; בדוק תוצאה לפני שמירת"
-                + " עותק.",
+                + "גיבויי הניקוי הפרטיים יימחקו בהסרת האפליקציה. יכולות AI הן הערכה; בדוק תוצאה"
+                + " לפני שמירת עותק.",
             13));
     filterSettings(c, settingsQuery);
     find.addTextChangedListener(
@@ -3146,8 +3164,11 @@ public final class ModernActivity extends MainActivity {
   }
 
   String installedVersion() {
-    try { return getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
-    catch(Exception ignored) { return "16.0.0"; }
+    try {
+      return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+    } catch (Exception ignored) {
+      return "16.0.0";
+    }
   }
 
   void openPlacesMap() {
@@ -3168,7 +3189,15 @@ public final class ModernActivity extends MainActivity {
       if (!matches) continue;
       try {
         String[] point = item.optString("id").replace("place:", "").split(",");
-        double lat = item.has("latitude") ? item.optDouble("latitude") : Double.parseDouble(point[0].trim()), lon = item.has("longitude") ? item.optDouble("longitude") : Double.parseDouble(point[1].trim());
+        double
+            lat =
+                item.has("latitude")
+                    ? item.optDouble("latitude")
+                    : Double.parseDouble(point[0].trim()),
+            lon =
+                item.has("longitude")
+                    ? item.optDouble("longitude")
+                    : Double.parseDouble(point[1].trim());
         if (!LocationNames.valid(lat, lon)) continue;
         openMap(lat, lon);
         mapSheet.loadLibrary();
@@ -3312,6 +3341,7 @@ public final class ModernActivity extends MainActivity {
 
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
+    if (recycle != null && recycle.result(request, result)) return;
     if (request == 71) {
       java.util.function.Consumer<ArrayList<Uri>> callback = editorPicker;
       editorPicker = null;
@@ -3358,11 +3388,29 @@ public final class ModernActivity extends MainActivity {
     if (automaticPeople != null) automaticPeople.resume();
     if (mapSheet != null && mapSheet.isShowing()) mapSheet.map.onResume();
     AutoOrganizeJob.schedule(this);
+    galleryActive = true;
+    if (MediaAccess.canRead(this)) {
+      try {
+        getContentResolver()
+            .registerContentObserver(Uri.parse("content://media"), true, mediaObserver);
+        mediaObserverRegistered = true;
+      } catch (Exception ignored) {
+      }
+      if (hasStarted && (recycle == null || !recycle.busy)) refreshFromMedia.run();
+    }
+    hasStarted = true;
     maybeRequestMediaLocation();
   }
 
   @Override
   protected void onStop() {
+    if (recycle != null && recycle.bin != null) recycle.bin.pause();
+    galleryActive = false;
+    ui.removeCallbacks(refreshFromMedia);
+    if (mediaObserverRegistered) {
+      getContentResolver().unregisterContentObserver(mediaObserver);
+      mediaObserverRegistered = false;
+    }
     if (videoStudio != null && videoStudio.isShowing() && videoStudio.preview != null)
       videoStudio.preview.pause();
     if (automaticPeople != null) automaticPeople.pause();
@@ -3374,6 +3422,7 @@ public final class ModernActivity extends MainActivity {
   @Override
   protected void onDestroy() {
     editorPicker = null;
+    if (recycle != null) recycle.close();
     if (photoStudio != null) photoStudio.dismiss();
     if (videoStudio != null) videoStudio.dismiss();
     if (root != null) cancelThumbnails(root);

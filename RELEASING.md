@@ -25,3 +25,7 @@ For v14 also run EditorPipelineTest: non-destructive photo pixels/alpha, normali
 
 
 For v15 run DesignRefinementTest plus the full suite. On a phone inspect editor tool cards at normal/enlarged fonts, extraction reselection/brush/undo/sticker sharing, metadata-to-map navigation, collection map selection, map-network disabled behavior and attribution. Existing face-mask limitations and source privacy must remain explicit. Do not publish private recordings or signing keys.
+
+
+
+For v17 run MediaRecycleTest and CleanupRecycleSafetyTest with the full suite. Verify canceled/denied/partial requests, provider-confirmed trash/restore/delete, saved consent state, original volume and expiry, observer refresh, real-file backup hashes, failed restore retention, no duplicate restore, private-path deletion guards, atomic records and interruption before source deletion. Verify release applicationId il.luma.gallery, versionCode 17, non-debuggable manifest and the previous certificate digest before distribution. On a OnePlus test real Android consent, system trash visibility and preview permissions, restore/permanent-delete, SD-card media, and app recreation while consent is open. Local JDK21 Robolectric native SQLite crashes are worked around only in the local test invocation using LEGACY SQLite; production code is unchanged and repository CI retains its normal native mode.

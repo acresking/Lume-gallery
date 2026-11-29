@@ -1,6 +1,6 @@
-# People and places correction draft
+# People and places corrections — integrated in v17
 
-This branch is not a signed release. The v15 release receipt describes the previous APK, not these changes. Local execution/signing is unavailable in this session; validation must come from the repository's existing PR checks and later physical-device testing.
+The changes below are integrated into the ordinary v17 application ID and original signing certificate. See BUILD-VERIFICATION.md and tests/release-verification.json for the current APK checks. Real learned-model accuracy still requires device validation.
 
 ## Changes
 - Keep up to eight diverse face exemplars per identity, retain the original anchor, and compare new faces against all examples. Preserve the configured similarity threshold; do not lower it to manufacture fewer groups. Reject ambiguous matches and prevent two distinct detections in one photo from being assigned to the same identity during that pass.
@@ -15,4 +15,4 @@ This branch is not a signed release. The v15 release receipt describes the previ
 Seven synthetic regression tests added in PeoplePlaceRegressionTest cover multi-exemplar matching, ambiguous matches, bounded persistence/pruning, grouped GPS/membership/scope, map grouping/scoped viewers, and cached names/privacy opt-out and clearing name caches on place reset. They do not validate learned-model accuracy.
 Existing CI should compile and run all app/buildSrc tests and lint on this draft PR.
 Before a signed release: inspect real glasses/pose examples and erroneous merges; scan interrupted/resumed migrations; merge named/unnamed groups; test encrypted metadata across process restarts; test permission-restricted GPS/name fallback; verify crowded maps, hundreds of photos at one place, marker images, grid/swipe navigation and map-network disabled behavior.
-No official APK or new passing-test count is claimed until those checks complete.
+The v16 Preview was a separate development installation. Ordinary v17 updates use the original application ID and signing key.
