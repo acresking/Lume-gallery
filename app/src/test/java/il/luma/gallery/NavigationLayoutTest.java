@@ -89,6 +89,11 @@ public class NavigationLayoutTest {
       layout(a);
       androidx.recyclerview.widget.RecyclerView list = findList(a.body);
       assertNotNull(list);
+      assertEquals(0, list.getPaddingBottom());
+      int lastDrawnBottom = 0;
+      for (int i = 0; i < list.getChildCount(); i++)
+        lastDrawnBottom = Math.max(lastDrawnBottom, list.getChildAt(i).getBottom());
+      assertTrue(lastDrawnBottom >= list.getHeight());
       var manager = (androidx.recyclerview.widget.GridLayoutManager) list.getLayoutManager();
       manager.scrollToPositionWithOffset(90, 0);
       layout(a);

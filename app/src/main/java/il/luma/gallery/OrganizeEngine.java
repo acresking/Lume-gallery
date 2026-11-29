@@ -94,11 +94,12 @@ final class OrganizeEngine {
           }
         }
       }
-      FaceSamples samples = new FaceSamples(new JSONObject(PrivateData.read(context, "faceSamples", "{}")), vectors);
-      if(faces && prefs.getInt("faceGroupingSchema",0)<2) faceDone.clear();
-      if(places && prefs.getInt("placeGroupingSchema",0)<2) placeDone.clear();
-      Map<String,double[]> exactPlaces = new HashMap<>();
-      JSONObject coverQuality = new JSONObject(PrivateData.read(context,"faceCoverQuality","{}"));
+      FaceSamples samples =
+          new FaceSamples(new JSONObject(PrivateData.read(context, "faceSamples", "{}")), vectors);
+      if (faces && prefs.getInt("faceGroupingSchema", 0) < 2) faceDone.clear();
+      if (places && prefs.getInt("placeGroupingSchema", 0) < 2) placeDone.clear();
+      Map<String, double[]> exactPlaces = new HashMap<>();
+      JSONObject coverQuality = new JSONObject(PrivateData.read(context, "faceCoverQuality", "{}"));
       boolean changed = false;
       long now = System.currentTimeMillis();
       try (AiEngine detector = faces ? new AiEngine(context) : null;
@@ -123,13 +124,14 @@ final class OrganizeEngine {
               bitmap = MediaAccess.decode(context, m.uri, 1000);
               Set<String> matchedInPhoto = new HashSet<>();
               ArrayList<Bitmap> faceCovers = new ArrayList<>();
-              int faceIndex=0;
-              for (Bitmap face : detector.alignedFaces(bitmap,faceCovers)) {
-                Bitmap cover=faceCovers.get(faceIndex++);
+              int faceIndex = 0;
+              for (Bitmap face : detector.alignedFaces(bitmap, faceCovers)) {
+                Bitmap cover = faceCovers.get(faceIndex++);
                 try {
                   if (cancel.get()) continue;
                   float[] vector = engine.faceVector(face);
-                  String match = samples.match(vector, prefs.getFloat("faceSimilarity", .55f), matchedInPhoto);
+                  String match =
+                      samples.match(vector, prefs.getFloat("faceSimilarity", .55f), matchedInPhoto);
                   if (match == null) {
                     match = UUID.randomUUID().toString();
                     int number = vectors.size() + 1;
@@ -140,13 +142,14 @@ final class OrganizeEngine {
                     members.put(match, new LinkedHashSet<>());
                     names.put(match, name);
                   }
-                  int quality=Math.min(cover.getWidth(),cover.getHeight());
-                  if (!new File(new File(context.getFilesDir(), "people-covers"), match + ".enc").isFile()
-                      || quality>coverQuality.optInt(match,0)) {
-                    Bitmap preview=PhotoRecipe.sampled(cover,256);
-                    PrivateData.cover(context,match,preview);
-                    coverQuality.put(match,quality);
-                    if(preview!=cover)preview.recycle();
+                  int quality = Math.min(cover.getWidth(), cover.getHeight());
+                  if (!new File(new File(context.getFilesDir(), "people-covers"), match + ".enc")
+                          .isFile()
+                      || quality > coverQuality.optInt(match, 0)) {
+                    Bitmap preview = PhotoRecipe.sampled(cover, 256);
+                    PrivateData.cover(context, match, preview);
+                    coverQuality.put(match, quality);
+                    if (preview != cover) preview.recycle();
                   }
                   samples.add(match, vector);
                   matchedInPhoto.add(match);
@@ -192,6 +195,25 @@ final class OrganizeEngine {
           } else retries.remove(fp);
         }
       }
+      List<FaceReconciliation.Pair> duplicatePeople = Collections.emptyList();
+      if (faces && !cancel.get()) {
+        Map<String, LinkedHashSet<String>> allMembers = new LinkedHashMap<>();
+        for (var entry : members.entrySet()) {
+          LinkedHashSet<String> combined = new LinkedHashSet<>();
+          JSONObject group = find(snapshot, entry.getKey());
+          JSONArray old = group == null ? null : group.optJSONArray("items");
+          if (old != null)
+            for (int j = 0; j < old.length(); j++) {
+              String uri = old.optString(j);
+              if (visible.contains(uri) && !rescannedFaces.contains(uri)) combined.add(uri);
+            }
+          combined.addAll(entry.getValue());
+          allMembers.put(entry.getKey(), combined);
+        }
+        duplicatePeople = FaceReconciliation.find(samples, allMembers, names, cancel);
+        if (!duplicatePeople.isEmpty()) changed = true;
+      }
+      final List<FaceReconciliation.Pair> reconciliation = duplicatePeople;
       if (!changed) {
         for (int i = 0; i < snapshot.length(); i++) {
           JSONObject group = snapshot.getJSONObject(i);
@@ -267,7 +289,7 @@ final class OrganizeEngine {
                   current.put(g);
                 }
                 double[] point = exactPlaces.get(entry.getKey());
-                if(point != null) g.put("latitude",point[0]).put("longitude",point[1]);
+                if (point != null) g.put("latitude", point[0]).put("longitude", point[1]);
                 merge(g, entry.getValue());
               }
               for (int i = current.length() - 1; i >= 0; i--) {
@@ -288,6 +310,48 @@ final class OrganizeEngine {
                         .delete();
                 }
               }
+              List<String> mergedPeople = new ArrayList<>();
+              for (FaceReconciliation.Pair pair : reconciliation) {
+                if (cancel.get()) break;
+                JSONObject from = find(current, pair.source());
+                JSONObject to = find(current, pair.destination());
+                if (from == null
+                    || to == null
+                    || !Objects.equals(names.get(pair.source()), from.optString("name"))
+                    || !Objects.equals(names.get(pair.destination()), to.optString("name")))
+                  continue;
+                Set<String> sourceItems = new LinkedHashSet<>();
+                JSONArray fromItems = from.getJSONArray("items");
+                JSONArray toItems = to.getJSONArray("items");
+                for (int j = 0; j < fromItems.length(); j++)
+                  sourceItems.add(fromItems.getString(j));
+                boolean overlap = false;
+                for (int j = 0; j < toItems.length(); j++)
+                  if (sourceItems.contains(toItems.getString(j))) overlap = true;
+                if (overlap) continue;
+                merge(to, sourceItems);
+                for (float[] example : samples.samples.get(pair.source()))
+                  samples.add(pair.destination(), example);
+                int quality = coverQuality.optInt(pair.source(), 0);
+                if (quality > coverQuality.optInt(pair.destination(), 0)) {
+                  Bitmap cover = PrivateData.cover(context, pair.source());
+                  if (cover != null) {
+                    try {
+                      PrivateData.cover(context, pair.destination(), cover);
+                      coverQuality.put(pair.destination(), quality);
+                    } finally {
+                      cover.recycle();
+                    }
+                  }
+                }
+                for (int j = 0; j < current.length(); j++)
+                  if (pair.source().equals(current.getJSONObject(j).optString("id"))) {
+                    current.remove(j);
+                    break;
+                  }
+                coverQuality.remove(pair.source());
+                mergedPeople.add(pair.source());
+              }
               for (String id : vectors.keySet())
                 if (find(current, id) == null) nextProfiles.remove(id);
               Set<String> retainedProfiles = new HashSet<>(vectors.keySet());
@@ -297,13 +361,19 @@ final class OrganizeEngine {
                   .putString("personalAlbums", PrivateData.encrypt(current.toString()))
                   .putString("faceProfiles", PrivateData.encrypt(nextProfiles.toString()))
                   .putString("faceCoverQuality", PrivateData.encrypt(coverQuality.toString()))
-                  .putString("faceSamples", PrivateData.encrypt(samples.json(retainedProfiles).toString()))
-                  .putInt("faceGroupingSchema", faces ? 2 : prefs.getInt("faceGroupingSchema",0))
-                  .putInt("placeGroupingSchema", places ? 2 : prefs.getInt("placeGroupingSchema",0))
+                  .putString(
+                      "faceSamples", PrivateData.encrypt(samples.json(retainedProfiles).toString()))
+                  .putInt("faceGroupingSchema", faces ? 2 : prefs.getInt("faceGroupingSchema", 0))
+                  .putInt(
+                      "placeGroupingSchema", places ? 2 : prefs.getInt("placeGroupingSchema", 0))
                   .putStringSet("peopleScanned", faceDone)
                   .putStringSet("placesScanned", placeDone)
                   .putString("organizeRetries", retries.toString())
                   .commit()) throw new IOException("שמירת הסידור נכשלה");
+              for (String id : mergedPeople)
+                if (id.matches("[a-zA-Z0-9-]{1,80}"))
+                  new File(new File(context.getFilesDir(), "people-covers"), id + ".enc").delete();
+              if (!mergedPeople.isEmpty()) result.pending = true;
             } catch (Exception error) {
               failure.set(error);
             } finally {

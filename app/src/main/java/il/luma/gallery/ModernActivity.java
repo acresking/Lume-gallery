@@ -840,10 +840,25 @@ public final class ModernActivity extends MainActivity {
     timeline.setLayoutManager(layout);
     timeline.addOnItemTouchListener(new PinchGrid(this, timeline));
     timeline.setItemAnimator(null);
-    timeline.setPadding(
-        dp(2), floatingChrome ? dp(HEADER_HEIGHT) : 0,
-        dp(2), floatingChrome ? dp(DOCK_HEIGHT + DOCK_INSET + 8) : dp(12));
+    timeline.setPadding(dp(2), floatingChrome ? dp(HEADER_HEIGHT) : 0, dp(2), 0);
     timeline.setClipToPadding(false);
+    // Reserve clearance only after the last row. RecyclerView bottom padding
+    // would also shorten the initial layout viewport on every long timeline.
+    final int endClearance = dp(floatingChrome ? DOCK_HEIGHT + DOCK_INSET + 8 : 12);
+    timeline.addItemDecoration(
+        new RecyclerView.ItemDecoration() {
+          @Override
+          public void getItemOffsets(
+              Rect out, View item, RecyclerView grid, RecyclerView.State state) {
+            int position = grid.getChildAdapterPosition(item);
+            int last = state.getItemCount() - 1;
+            int span = layout.getSpanCount();
+            if (position < 0 || position > last || position <= last - span) return;
+            GridLayoutManager.SpanSizeLookup lookup = layout.getSpanSizeLookup();
+            if (lookup.getSpanGroupIndex(position, span) == lookup.getSpanGroupIndex(last, span))
+              out.bottom = endClearance;
+          }
+        });
     timelineAdapter = new TimelineAdapter();
     timeline.setAdapter(timelineAdapter);
     body.addView(timeline, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -1275,7 +1290,7 @@ public final class ModernActivity extends MainActivity {
       }
       if (type == 0) {
         TextView text = label("", 16, ink, true);
-        text.setPadding(dp(22), dp(22), dp(22), dp(11));
+        text.setPadding(dp(14), dp(6), dp(14), dp(5));
         text.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
         return new TileHolder(text);
       }
@@ -1310,7 +1325,7 @@ public final class ModernActivity extends MainActivity {
                 + (selecting
                     ? (dateGroupSelected(heading) ? " · בטל בחירה" : " · בחר קבוצה")
                     : ""));
-        label.setMinHeight(dp(48));
+        label.setMinHeight(dp(selecting ? 48 : 36));
         label.setFocusable(true);
         label.setTextColor(selecting ? accent : ink);
         label.setContentDescription(heading + " · בחירת כל הפריטים בקבוצה או ביטול בחירתם");
